@@ -5,15 +5,15 @@ import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.buildAnnotatedString
 
 /**
- * Maps untransformed text offsets to the transformed text, in which each of [emoteRanges] is one
+ * Maps untransformed text offsets to the transformed text, in which each of [imageRanges] is one
  * placeholder character.
  */
-internal class TransformedOffsets(emoteRanges: List<TextRange>) {
-    private val emoteRanges = emoteRanges.sortedBy { it.start }
+internal class TransformedOffsets(imageRanges: List<TextRange>) {
+    private val imageRanges = imageRanges.sortedBy { it.start }
 
     fun toTransformed(offset: Int): Int {
         var shift = 0
-        for (range in emoteRanges) {
+        for (range in imageRanges) {
             if (range.end <= offset) shift += range.length - 1
         }
         return offset - shift
@@ -22,9 +22,9 @@ internal class TransformedOffsets(emoteRanges: List<TextRange>) {
     /** [text] as the field lays it out, with its string annotations moved to transformed offsets. */
     fun transform(text: AnnotatedString): AnnotatedString = buildAnnotatedString {
         var from = 0
-        for (range in emoteRanges) {
+        for (range in imageRanges) {
             append(text.text, from, range.start)
-            append(EMOTE_PLACEHOLDER)
+            append(IMAGE_PLACEHOLDER)
             from = range.end
         }
         append(text.text, from, text.length)

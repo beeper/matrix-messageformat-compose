@@ -97,14 +97,14 @@ class ComposerRendererTest {
         shownEmoteStyle = SpanStyle(fontSize = 30.sp)
         val second = render(":cat:", emote(0, 5))
         assertNotSame(first, second)
-        assertEquals(SpanStyle(fontSize = 30.sp), second.emotes.single().style)
+        assertEquals(SpanStyle(fontSize = 30.sp), second.images.single().style)
     }
 
     @Test
     fun showsEmotesWithoutAStyleAsText() {
         shownEmoteStyle = null
         val render = render("hi :cat:", emote(3, 8))
-        assertEquals(emptyList(), render.emotes)
+        assertEquals(emptyList(), render.images)
         assertEquals("hi :cat:", render.displayText.text)
     }
 

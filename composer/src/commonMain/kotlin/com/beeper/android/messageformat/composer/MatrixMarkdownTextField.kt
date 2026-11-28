@@ -102,17 +102,17 @@ fun MatrixMarkdownTextField(
     val density = LocalDensity.current
     val textMeasurer = rememberTextMeasurer()
     val entities = state.entities
-    val emoteImages = remember(entities) {
+    val imageInfos = remember(entities) {
         entities.filterIsInstance<MatrixInlineEntity.InlineImage>().associate { it.image.id to it.image }
     }
-    val emoteContent = inlineContent?.invoke(emoteImages)
-    val currentEmoteContent by rememberUpdatedState(emoteContent)
+    val imageContent = inlineContent?.invoke(imageInfos)
+    val currentImageContent by rememberUpdatedState(imageContent)
     val renderer = remember(parser, formatter, textStyle, textMeasurer, density) {
         ComposerRenderer(parser, formatter) { entity ->
-            currentEmoteContent?.let { content ->
+            currentImageContent?.let { content ->
                 val placeholder = content[entity.image.id]?.placeholder
-                val size = placeholder?.let { MatrixComposerEmoteSize(it.width, it.height) } ?: MatrixComposerEmoteSize.Default
-                emotePlaceholderStyle(size, textStyle, textMeasurer, density)
+                val size = placeholder?.let { MatrixComposerImageSize(it.width, it.height) } ?: MatrixComposerImageSize.Default
+                imagePlaceholderStyle(size, textStyle, textMeasurer, density)
             }
         }
     }
@@ -191,12 +191,12 @@ fun MatrixMarkdownTextField(
                 Box(backgrounds.then(markClicks).clipToBounds()) {
                     if (placeholder != null && state.text.isEmpty()) placeholder()
                     innerTextField()
-                    if (emoteContent != null) {
-                        Emotes(
+                    if (imageContent != null) {
+                        InlineImages(
                             render = render,
-                            emote = { emote ->
-                                val alternateText = emote.image.emoteFallbackText ?: emote.image.alt.orEmpty()
-                                emoteContent[emote.image.id]?.children?.invoke(alternateText)
+                            image = { entity ->
+                                val alternateText = entity.image.emoteFallbackText ?: entity.image.alt.orEmpty()
+                                imageContent[entity.image.id]?.children?.invoke(alternateText)
                             },
                             layout = { layoutProvider?.invoke() },
                             scrollOffset = ::scrollOffset,
@@ -228,30 +228,30 @@ private fun ComposerRender.markSegments(mark: ComposerTextMark<*>, layout: TextL
     return layout.perLineBoundingBoxesForRange(start, end)
 }
 
-/** The size of a custom emote in a [MatrixMarkdownTextField], in sp or in em of the text's font size. */
-internal data class MatrixComposerEmoteSize(val width: TextUnit, val height: TextUnit) {
+/** The size of an inline image in a [MatrixMarkdownTextField], in sp or in em of the text's font size. */
+internal data class MatrixComposerImageSize(val width: TextUnit, val height: TextUnit) {
     companion object {
-        val Default = MatrixComposerEmoteSize(1.em, 1.em)
+        val Default = MatrixComposerImageSize(1.em, 1.em)
     }
 }
 
-/** Lays out each emote of [render] over its placeholder character. */
+/** Lays out each inline image of [render] over its placeholder character. */
 @Composable
-private fun Emotes(
+private fun InlineImages(
     render: ComposerRender,
-    emote: @Composable (MatrixInlineEntity.InlineImage) -> Unit,
+    image: @Composable (MatrixInlineEntity.InlineImage) -> Unit,
     layout: () -> TextLayoutResult?,
     scrollOffset: () -> IntOffset,
 ) {
-    val emotes = render.emotes
-    if (emotes.isEmpty()) return
-    // One Box per emote, so each emote is exactly one measurable, sized to its placeholder
+    val images = render.images
+    if (images.isEmpty()) return
+    // One Box per image, so each image is exactly one measurable, sized to its placeholder
     val content: @Composable () -> Unit = {
-        emotes.forEach { Box(propagateMinConstraints = true) { emote(it.entity) } }
+        images.forEach { Box(propagateMinConstraints = true) { image(it.entity) } }
     }
     Layout(content) { measurables, constraints ->
         val layoutResult = layout()?.takeIf(render::fits)
-        val boxes = emotes.map {
+        val boxes = images.map {
             val placeholderOffset = render.toDisplayOffset(it.range.start)
             layoutResult?.placeholderBox(placeholderOffset, it.style.fontSize.toPx())
         }
@@ -272,7 +272,7 @@ private fun Emotes(
 }
 
 /**
- * Where to draw the emote whose placeholder character sits at [transformedOffset]: as wide
+ * Where to draw the image whose placeholder character sits at [transformedOffset]: as wide
  * as that character, [heightPx] tall, and centered on the line like
  * [androidx.compose.ui.text.PlaceholderVerticalAlign.TextCenter].
  */

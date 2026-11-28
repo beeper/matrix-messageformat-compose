@@ -54,8 +54,8 @@ class MatrixMarkdownParser(
     }
 
     /**
-     * The composer content that [toHtml] turns back into [html], as far as [html] uses the markdown of the
-     * parser's features. Other formatting is dropped, keeping its text.
+     * [html] as composer content: markdown of the parser's features, with mentions and inline images as entities.
+     * Formatting that this markdown can't express is left out, keeping its text.
      */
     fun fromHtml(html: String): MatrixMarkdownContent =
         HtmlToMarkdown(flavour.features, flavour.stripEscapeBackslashes, ::toHtml).convert(html)
