@@ -154,44 +154,53 @@ internal class HtmlToMarkdown(
      * links or code, is left out, and text is fully escaped where the minimal escaping isn't enough.
      */
     private fun inline(nodes: List<Node>, singleLine: Boolean = false, tableCell: Boolean = false): Markdown {
-        fun write(delimiters: Map<Element, String>, escapeAll: Boolean) = Markdown().apply {
-            val context = InlineContext(singleLine, tableCell, linkLabel = false, delimiters, escapeAll)
+        fun write(wrappings: Map<Element, Wrapping>, escapeAll: Boolean) = Markdown().apply {
+            val context = InlineContext(singleLine, tableCell, linkLabel = false, wrappings, escapeAll)
             nodes.forEach { appendInline(it, context) }
         }
         fun facts(markdown: Markdown) = RenderedFacts.of(toHtml(markdown.toContent()))
         val expected = facts(write(emptyMap(), escapeAll = true))
-        fun keeps(markdown: Markdown, delimiters: Map<Element, String>) =
-            facts(markdown) == expected.copy(formatting = delimiters.keys.mapNotNull { it.formattingKind() }.groupingBy { it }.eachCount())
+        fun keeps(markdown: Markdown, wrappings: Map<Element, Wrapping>) =
+            facts(markdown) == expected.copy(formatting = wrappings.keys.mapNotNull { it.formattingKind() }.groupingBy { it }.eachCount())
 
-        val formatting = nodes.flatMap { (it as? Element)?.getAllElements().orEmpty() }.filter { delimitersFor(it).isNotEmpty() }
-        val preferred = formatting.associateWith { delimitersFor(it).first() }
+        val formatting = nodes.flatMap { (it as? Element)?.getAllElements().orEmpty() }.filter { wrappingsFor(it).isNotEmpty() }
+        val preferred = formatting.associateWith { wrappingsFor(it).first() }
         write(preferred, escapeAll = false).let { if (keeps(it, preferred)) return it }
         val escapeAll = !keeps(write(emptyMap(), escapeAll = false), emptyMap())
-        var delimiters = emptyMap<Element, String>()
+        var wrappings = emptyMap<Element, Wrapping>()
         for (element in formatting) {
-            delimiters = delimitersFor(element).asSequence()
-                .map { delimiters + (element to it) }
+            wrappings = wrappingsFor(element).asSequence()
+                .map { wrappings + (element to it) }
                 .firstOrNull { keeps(write(it, escapeAll), it) }
-                ?: delimiters
+                ?: wrappings
         }
-        return write(delimiters, escapeAll)
+        return write(wrappings, escapeAll)
     }
 
-    /** The delimiters that may format [element], in order of preference. */
-    private fun delimitersFor(element: Element): List<String> = when (element.formattingKind()) {
-        "strong" -> listOf("**", "__").takeIf { has(MarkdownFeature.BOLD) }
-        "em" -> listOf("*", "_").takeIf { has(MarkdownFeature.ITALIC) }
-        "del" -> listOf("~~").takeIf { has(MarkdownFeature.STRIKETHROUGH) }
-        "spoiler" -> listOf("||").takeIf { has(MarkdownFeature.SPOILER) }
-        else -> null
-    }.orEmpty()
+    /** How [element] may be formatted, in order of preference. */
+    private fun wrappingsFor(element: Element): List<Wrapping> {
+        val delimiters = when (element.formattingKind()) {
+            "strong" -> listOf("**", "__").takeIf { has(MarkdownFeature.BOLD) }
+            "em" -> listOf("*", "_").takeIf { has(MarkdownFeature.ITALIC) }
+            "del" -> listOf("~~").takeIf { has(MarkdownFeature.STRIKETHROUGH) }
+            "spoiler" -> listOf("||").takeIf { has(MarkdownFeature.SPOILER) }
+            else -> null
+        }.orEmpty()
+        return delimiters.map { Wrapping(it, punctuationOutside = false) } + delimiters.map { Wrapping(it, punctuationOutside = true) }
+    }
 
-    /** Formatting elements are written with their [delimiters] and are transparent without one. */
+    /**
+     * Formatting with [delimiter]. With [punctuationOutside], punctuation at the edges of the formatted text goes
+     * outside of the delimiters, which can't always open or close next to punctuation.
+     */
+    private data class Wrapping(val delimiter: String, val punctuationOutside: Boolean)
+
+    /** Formatting elements are written with their [wrappings] and are transparent without one. */
     private data class InlineContext(
         val singleLine: Boolean,
         val tableCell: Boolean,
         val linkLabel: Boolean,
-        val delimiters: Map<Element, String>,
+        val wrappings: Map<Element, Wrapping>,
         val escapeAll: Boolean,
     )
 
@@ -221,21 +230,50 @@ internal class HtmlToMarkdown(
                 else -> appendChildren(element, context)
             }
             else -> {
-                val delimiter = context.delimiters[element] ?: return appendChildren(element, context)
-                if (kind == "spoiler") {
-                    val reason = element.attr("data-mx-spoiler").replace("|", "").collapseLineBreaks().trim()
-                    appendWrapped(element, context, opening = if (reason.isEmpty()) delimiter else "$delimiter$reason|", closing = delimiter)
-                } else {
-                    appendWrapped(element, context, delimiter, delimiter)
-                }
+                val wrapping = context.wrappings[element] ?: return appendChildren(element, context)
+                val delimiter = wrapping.delimiter
+                val reason = if (kind == "spoiler") element.attr("data-mx-spoiler").replace("|", "").collapseLineBreaks().trim() else ""
+                val opening = if (reason.isEmpty()) delimiter else "$delimiter$reason|"
+                appendWrapped(element, context, opening, closing = delimiter, wrapping.punctuationOutside)
             }
         }
     }
 
-    /** Wraps [element]'s content in [opening] and [closing], keeping surrounding whitespace outside of them. */
-    private fun Markdown.appendWrapped(element: Element, context: InlineContext, opening: String, closing: String) {
-        val content = Markdown(preceding = opening.last()).apply { appendChildren(element, context) }
-        if (content.text.isBlank()) return append(content)
+    /**
+     * Wraps [element]'s content in [opening] and [closing], keeping surrounding whitespace outside of them, and with
+     * [punctuationOutside] also the punctuation at the edges of its text.
+     */
+    private fun Markdown.appendWrapped(
+        element: Element,
+        context: InlineContext,
+        opening: String,
+        closing: String,
+        punctuationOutside: Boolean,
+    ) {
+        val children = element.childNodes()
+        val firstText = (children.firstOrNull() as? TextNode)?.wholeText.orEmpty()
+        val lastText = (children.lastOrNull() as? TextNode)?.wholeText.orEmpty()
+        val leadingPunctuation = if (punctuationOutside) firstText.takeWhile(Char::isPunctuation) else ""
+        val trailingPunctuation = if (punctuationOutside) {
+            // A text that is all punctuation stays leading
+            lastText.drop(if (children.size == 1) leadingPunctuation.length else 0).takeLastWhile(Char::isPunctuation)
+        } else {
+            ""
+        }
+        val content = Markdown(preceding = opening.last()).apply {
+            children.forEachIndexed { index, child ->
+                if (child !is TextNode) return@forEachIndexed appendInline(child, context)
+                var text = child.wholeText
+                if (index == 0) text = text.removePrefix(leadingPunctuation)
+                if (index == children.lastIndex) text = text.removeSuffix(trailingPunctuation)
+                appendText(text.collapseLineBreaks(), escaper(context))
+            }
+        }
+        appendText(leadingPunctuation, escaper(context))
+        if (content.text.isBlank()) {
+            append(content)
+            return appendText(trailingPunctuation, escaper(context))
+        }
         val leading = content.text.takeWhile(Char::isWhitespace).length
         val trailing = content.text.takeLastWhile(Char::isWhitespace).length
         append(content.slice(0, leading))
@@ -243,6 +281,7 @@ internal class HtmlToMarkdown(
         append(content.slice(leading, content.text.length - trailing))
         appendSyntax(closing)
         append(content.slice(content.text.length - trailing, content.text.length))
+        appendText(trailingPunctuation, escaper(context))
     }
 
     private fun Markdown.appendCodeSpan(element: Element, context: InlineContext) {
@@ -395,6 +434,8 @@ private class Markdown(private val preceding: Char? = null) {
     }
 }
 
+private fun Char.isPunctuation() = !isLetterOrDigit() && !isWhitespace()
+
 private fun String.collapseLineBreaks() = replace(LINE_BREAK_WHITESPACE, " ")
 
 private val LINE_BREAK_WHITESPACE = Regex("""[ \t]*[\r\n]+[ \t\r\n]*""")
@@ -415,7 +456,8 @@ private fun Element.mergeAdjacentFormatting() {
         val kind = element.formattingKind() ?: continue
         while (true) {
             val next = element.nextSibling() as? Element ?: break
-            if (next.formattingKind() != kind || next.attributes() != element.attributes()) break
+            // Adjacent spoilers merge even with different reasons, keeping the first, so that none is lost
+            if (next.formattingKind() != kind || (kind != "spoiler" && next.attributes() != element.attributes())) break
             element.appendChildren(next.childNodes())
             next.remove()
         }

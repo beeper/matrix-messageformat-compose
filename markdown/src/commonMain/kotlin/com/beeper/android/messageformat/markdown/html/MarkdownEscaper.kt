@@ -63,7 +63,8 @@ internal class MarkdownEscaper(
             !(before?.isLetterOrDigit() == true && after?.isLetterOrDigit() == true)
         '`' -> has(MarkdownFeature.INLINE_CODE) || has(MarkdownFeature.CODE_BLOCK)
         '~' -> has(MarkdownFeature.STRIKETHROUGH) && (before == '~' || after == '~')
-        '|' -> tableCell || (has(MarkdownFeature.SPOILER) && (before == '|' || after == '|'))
+        // Spoiler delimiters may follow the end of the text
+        '|' -> tableCell || (has(MarkdownFeature.SPOILER) && (before == '|' || after == '|' || after == null))
         '[' -> linkLabel
         ']' -> linkLabel || (links && after == '(')
         '<' -> has(MarkdownFeature.AUTOLINK) && startsAutolink(text, index)

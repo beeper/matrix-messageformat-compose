@@ -39,7 +39,8 @@ private fun inlineImageHtml(image: InlineImageInfo): String {
         image.width?.let { "width" to it.toString() },
         image.height?.let { "height" to it.toString() },
     )
-    return attributes.joinToString(separator = " ", prefix = "<img ", postfix = ">") { (name, value) -> "$name=\"${escapeHtml(value)}\"" }
+    val emoticon = if (image.isEmote) " data-mx-emoticon" else ""
+    return attributes.joinToString(separator = " ", prefix = "<img ", postfix = "$emoticon>") { (name, value) -> "$name=\"${escapeHtml(value)}\"" }
 }
 
 /**

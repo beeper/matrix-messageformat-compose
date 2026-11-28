@@ -84,19 +84,30 @@ class HtmlToMarkdownTest {
 
     @Test
     fun formattingThatCantBeMarkdownStaysText() {
-        assertEquals("Note:Text", reparsedHtml("<strong>Note:</strong>Text"))
         assertEquals("a:b", reparsedHtml("a<del>:</del>b"))
         assertEquals("snake_case", reparsedHtml("snake<em>_</em>case"))
         assertEquals("y<a href=\"https://e.org\">l</a>y", reparsedHtml("y<strong><a href=\"https://e.org\">l</a></strong>y"))
         assertEquals("<code>x</code>y", reparsedHtml("<strong><code>x</code></strong>y"))
-        assertEquals("x(a)y", reparsedHtml("x<em><strong>(a)</strong></em>y"))
     }
 
     @Test
     fun formattingNextToPunctuationStaysWhereMarkdownCanExpressIt() {
+        assertEquals("<strong>Note</strong>:Text", reparsedHtml("<strong>Note:</strong>Text"))
+        assertEquals("x(<strong>a</strong>)y", reparsedHtml("x<em><strong>(a)</strong></em>y"))
         assertEquals("<strong>Note:</strong> Text", reparsedHtml("<strong>Note:</strong> Text"))
         assertEquals("a<em>b</em>c", reparsedHtml("a<em>b</em>c"))
         assertEquals("(<em>bar</em>)", reparsedHtml("(<em>bar</em>)"))
+    }
+
+    @Test
+    fun spoilersStayHidden() {
+        assertEquals("x(<span data-mx-spoiler>a</span>)y", reparsedHtml("x<span data-mx-spoiler>(a)</span>y"))
+        // Pipes next to the spoiler delimiters can't stay inside of them
+        assertEquals("|<span data-mx-spoiler>secret</span>|", reparsedHtml("<span data-mx-spoiler>|secret|</span>"))
+        assertEquals(
+            "<span data-mx-spoiler=\"r\">ab</span>",
+            reparsedHtml("<span data-mx-spoiler=\"r\">a</span><span data-mx-spoiler>b</span>"),
+        )
     }
 
     @Test
@@ -108,8 +119,8 @@ class HtmlToMarkdownTest {
     }
 
     @Test
-    fun emotesWithoutShortcodeAreSentAsPlainImages() {
-        assertEquals("<img src=\"mxc://x/y\">", reparsedHtml("<img src=\"mxc://x/y\" data-mx-emoticon>"))
+    fun emotesWithoutShortcodeAreSentWithoutEmptyAttributes() {
+        assertEquals("<img src=\"mxc://x/y\" data-mx-emoticon>", reparsedHtml("<img src=\"mxc://x/y\" data-mx-emoticon>"))
     }
 
     @Test
