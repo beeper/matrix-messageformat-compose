@@ -48,7 +48,7 @@ class HtmlToMarkdownTest {
     @Test
     fun formatting() {
         assertRoundTrip("**bold** *italic* ~~struck~~ `code` ||spoiler|| ||reason|spoiler||")
-        assertRoundTrip("__bold *and italic*__")
+        assertRoundTrip("**bold *and italic***")
         assertRoundTrip("one\ntwo\n\nnew paragraph")
         assertRoundTrip("``code with ` tick``")
     }
@@ -70,36 +70,33 @@ class HtmlToMarkdownTest {
     fun adjacentFormattingOfDifferentKindsStaysApart() {
         assertEquals("<em>a</em><strong>b</strong>", reparsedHtml("<em>a</em><strong>b</strong>"))
         assertEquals("<strong>a</strong><em>b</em>", reparsedHtml("<strong>a</strong><em>b</em>"))
-        assertEquals("<strong><em>a</em></strong>", reparsedHtml("<strong><em>a</em></strong>"))
         assertEquals("<em><strong>a</strong> b</em>", reparsedHtml("<em><strong>a</strong> b</em>"))
     }
 
     @Test
     fun nestedFormattingAtTheEdgeOfAWordStays() {
+        // Markdown can't tell the nesting order of `***a***`
+        assertEquals("<em><strong>a</strong></em>", reparsedHtml("<strong><em>a</em></strong>"))
         assertEquals("<strong>a<em>b</em></strong>", reparsedHtml("<strong>a<em>b</em></strong>"))
         assertEquals("x<em><strong>a</strong>b</em>", reparsedHtml("x<em><strong>a</strong>b</em>"))
         assertEquals("x<strong><em>a</em>b</strong>y", reparsedHtml("x<strong><em>a</em>b</strong>y"))
     }
 
     @Test
-    fun movedPunctuationNeverComesFromLinksOrCode() {
-        assertEquals("y<a href=\"https://e.org\">l</a>y", reparsedHtml("y<strong><a href=\"https://e.org\">l</a></strong>y"))
-        assertEquals("<code>x</code>y", reparsedHtml("<strong><code>x</code></strong>y"))
-        assertEquals("x(<em>a</em>)y", reparsedHtml("x<em><strong>(a)</strong></em>y"))
-    }
-
-    @Test
-    fun punctuationAtFormattingEdgesMovesOutWhereDelimitersCouldNotFlank() {
-        assertEquals("<strong>Note</strong>:Text", reparsedHtml("<strong>Note:</strong>Text"))
-        assertEquals("foo(<em>bar)</em>", reparsedHtml("foo<em>(bar)</em>"))
-        assertEquals("<strong>Note:</strong> Text", reparsedHtml("<strong>Note:</strong> Text"))
-        assertEquals("a<em>b</em>c", reparsedHtml("a<em>b</em>c"))
-    }
-
-    @Test
     fun formattingThatCantBeMarkdownStaysText() {
+        assertEquals("Note:Text", reparsedHtml("<strong>Note:</strong>Text"))
         assertEquals("a:b", reparsedHtml("a<del>:</del>b"))
         assertEquals("snake_case", reparsedHtml("snake<em>_</em>case"))
+        assertEquals("y<a href=\"https://e.org\">l</a>y", reparsedHtml("y<strong><a href=\"https://e.org\">l</a></strong>y"))
+        assertEquals("<code>x</code>y", reparsedHtml("<strong><code>x</code></strong>y"))
+        assertEquals("x(a)y", reparsedHtml("x<em><strong>(a)</strong></em>y"))
+    }
+
+    @Test
+    fun formattingNextToPunctuationStaysWhereMarkdownCanExpressIt() {
+        assertEquals("<strong>Note:</strong> Text", reparsedHtml("<strong>Note:</strong> Text"))
+        assertEquals("a<em>b</em>c", reparsedHtml("a<em>b</em>c"))
+        assertEquals("(<em>bar</em>)", reparsedHtml("(<em>bar</em>)"))
     }
 
     @Test

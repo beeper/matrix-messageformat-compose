@@ -4,11 +4,15 @@ import com.beeper.android.messageformat.markdown.MarkdownFeature
 
 internal const val ASCII_PUNCTUATION = "!\"#$%&'()*+,-./:;<=>?@[\\]^_`{|}~"
 
-/** Escapes the characters of plain text that would otherwise be read as markdown of [features]. */
+/**
+ * Escapes the characters of plain text that would otherwise be read as markdown of [features], or with [escapeAll]
+ * every character that markdown can escape.
+ */
 internal class MarkdownEscaper(
     private val features: Set<MarkdownFeature>,
     private val tableCell: Boolean = false,
     private val linkLabel: Boolean = false,
+    private val escapeAll: Boolean = false,
 ) {
     private fun has(feature: MarkdownFeature) = feature in features
 
@@ -19,6 +23,7 @@ internal class MarkdownEscaper(
     /** [text] escaped where it follows [previous], or starts a line if that is null. */
     fun escape(text: String, previous: Char?): String {
         if (features.isEmpty()) return text
+        if (escapeAll) return text.fold(StringBuilder()) { result, char -> result.escapedIf(char in ASCII_PUNCTUATION, char) }.toString()
         val result = StringBuilder(text.length)
         var lineStart = previous == null || previous == '\n'
         var blockEscapeAt = -1
@@ -26,8 +31,7 @@ internal class MarkdownEscaper(
             val char = text[index]
             if (lineStart && char != ' ') blockEscapeAt = blockSyntaxEscapeIndex(text, index)
             val before = if (index == 0) previous else text[index - 1]
-            if (index == blockEscapeAt || escapesInline(text, index, before, text.getOrNull(index + 1))) result.append('\\')
-            result.append(char)
+            result.escapedIf(index == blockEscapeAt || escapesInline(text, index, before, text.getOrNull(index + 1)), char)
             lineStart = char == '\n' || (lineStart && char == ' ')
         }
         return result.toString()
@@ -70,6 +74,11 @@ internal class MarkdownEscaper(
         val end = text.indexOf('>', index + 1)
         if (end <= index + 1) return false
         return text.substring(index + 1, end).none { it.isWhitespace() || it == '<' }
+    }
+
+    private fun StringBuilder.escapedIf(escape: Boolean, char: Char): StringBuilder {
+        if (escape) append('\\')
+        return append(char)
     }
 
     private fun Char?.isBlank() = this == null || isWhitespace()
