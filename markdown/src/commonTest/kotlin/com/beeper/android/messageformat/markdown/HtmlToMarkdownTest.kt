@@ -48,7 +48,7 @@ class HtmlToMarkdownTest {
     @Test
     fun formatting() {
         assertRoundTrip("**bold** *italic* ~~struck~~ `code` ||spoiler|| ||reason|spoiler||")
-        assertRoundTrip("**bold *and italic***")
+        assertRoundTrip("**bold _and italic_**")
         assertRoundTrip("one\ntwo\n\nnew paragraph")
         assertRoundTrip("``code with ` tick``")
     }
@@ -56,6 +56,49 @@ class HtmlToMarkdownTest {
     @Test
     fun whitespaceStaysOutsideOfFormatting() {
         assertEquals("a **b** c", markdown("a<strong> b </strong>c"))
+    }
+
+    private fun reparsedHtml(html: String) = parser.toHtml(parser.fromHtml(html))
+
+    @Test
+    fun adjacentFormattingOfTheSameKindMerges() {
+        assertEquals("<strong>ab</strong>", reparsedHtml("<strong>a</strong><b>b</b>"))
+        assertEquals("<code>ab</code>", reparsedHtml("<code>a</code><code>b</code>"))
+    }
+
+    @Test
+    fun adjacentFormattingOfDifferentKindsStaysApart() {
+        assertEquals("<em>a</em><strong>b</strong>", reparsedHtml("<em>a</em><strong>b</strong>"))
+        assertEquals("<strong>a</strong><em>b</em>", reparsedHtml("<strong>a</strong><em>b</em>"))
+        assertEquals("<strong><em>a</em></strong>", reparsedHtml("<strong><em>a</em></strong>"))
+        assertEquals("<em><strong>a</strong> b</em>", reparsedHtml("<em><strong>a</strong> b</em>"))
+    }
+
+    @Test
+    fun punctuationAtFormattingEdgesMovesOutWhereDelimitersCouldNotFlank() {
+        assertEquals("<strong>Note</strong>:Text", reparsedHtml("<strong>Note:</strong>Text"))
+        assertEquals("foo(<em>bar)</em>", reparsedHtml("foo<em>(bar)</em>"))
+        assertEquals("<strong>Note:</strong> Text", reparsedHtml("<strong>Note:</strong> Text"))
+        assertEquals("a<em>b</em>c", reparsedHtml("a<em>b</em>c"))
+    }
+
+    @Test
+    fun formattingThatCantBeMarkdownStaysText() {
+        assertEquals("a:b", reparsedHtml("a<del>:</del>b"))
+        assertEquals("snake_case", reparsedHtml("snake<em>_</em>case"))
+    }
+
+    @Test
+    fun pipesInTableCodeStayInTheirCell() {
+        assertEquals(
+            "<table><thead><tr><th>x|y</th><th>z</th></tr></thead></table>",
+            reparsedHtml("<table><thead><tr><th><code>x|y</code></th><th>z</th></tr></thead></table>"),
+        )
+    }
+
+    @Test
+    fun emotesWithoutShortcodeAreSentAsPlainImages() {
+        assertEquals("<img src=\"mxc://x/y\">", reparsedHtml("<img src=\"mxc://x/y\" data-mx-emoticon>"))
     }
 
     @Test

@@ -20,6 +20,7 @@ internal class HtmlToMarkdown(private val features: Set<MarkdownFeature>, privat
 
     fun convert(html: String): MatrixMarkdownContent {
         val body = Jsoup.parseBodyFragment(html).body()
+        body.mergeAdjacentFormatting()
         val markdown = blocks(body.childNodes(), BLOCK_SEPARATOR)
         return MatrixMarkdownContent(markdown.text.toString(), markdown.entities)
     }
@@ -163,9 +164,10 @@ internal class HtmlToMarkdown(private val features: Set<MarkdownFeature>, privat
 
     private fun Markdown.appendElement(element: Element, context: InlineContext) {
         when (element.normalName()) {
-            "b", "strong" -> appendWrapped(element, context, "**".takeIf { has(MarkdownFeature.BOLD) })
-            "i", "em" -> appendWrapped(element, context, "*".takeIf { has(MarkdownFeature.ITALIC) })
-            "s", "del", "strike" -> appendWrapped(element, context, "~~".takeIf { has(MarkdownFeature.STRIKETHROUGH) })
+            "b", "strong" -> appendEmphasis(element, context, BOLD_DELIMITERS.takeIf { has(MarkdownFeature.BOLD) })
+            "i", "em" -> appendEmphasis(element, context, ITALIC_DELIMITERS.takeIf { has(MarkdownFeature.ITALIC) })
+            "s", "del", "strike" ->
+                appendEmphasis(element, context, STRIKETHROUGH_DELIMITERS.takeIf { has(MarkdownFeature.STRIKETHROUGH) })
             "code" -> appendCodeSpan(element, context)
             "span" -> if (element.hasAttr("data-mx-spoiler") && has(MarkdownFeature.SPOILER)) {
                 val reason = element.attr("data-mx-spoiler").replace("|", "").collapseLineBreaks().trim()
@@ -201,9 +203,44 @@ internal class HtmlToMarkdown(private val features: Set<MarkdownFeature>, privat
         append(content.slice(content.text.length - trailing, content.text.length))
     }
 
+    /**
+     * Wraps [element]'s content in the first of [delimiters] that can open and close where it is. Punctuation at
+     * the edges of the content moves outside of the delimiters if none can, and the content stays unformatted if
+     * none can even then.
+     */
+    private fun Markdown.appendEmphasis(element: Element, context: InlineContext, delimiters: List<String>?) {
+        if (delimiters == null) return appendChildren(element, context)
+        val content = Markdown(preceding = '*').apply { appendChildren(element, context) }
+        val start = content.text.indexOfFirst { !it.isWhitespace() }
+        if (start < 0) return append(content)
+        val end = content.text.indexOfLast { !it.isWhitespace() } + 1
+        val following = element.followingChar()
+        fun delimiterFor(start: Int, end: Int): String? {
+            val before = if (start > 0) content.charClass(start - 1) else last
+            val after = if (end < content.text.length) content.charClass(end) else following
+            return delimiters.firstOrNull { delimiter ->
+                canWrap(delimiter[0], before, content.charClass(start), content.charClass(end - 1), after)
+            }
+        }
+        val innerStart = content.punctuationEnd(start, end)
+        val innerEnd = content.punctuationStart(start, end)
+        val (wrapStart, wrapEnd, delimiter) = listOf(start to end, innerStart to end, start to innerEnd, innerStart to content.punctuationStart(innerStart, end))
+            .filter { (from, to) -> from < to }
+            .firstNotNullOfOrNull { (from, to) -> delimiterFor(from, to)?.let { Triple(from, to, it) } }
+            ?: return append(content)
+        append(content.slice(0, wrapStart))
+        appendSyntax(delimiter)
+        append(content.slice(wrapStart, wrapEnd))
+        appendSyntax(delimiter)
+        append(content.slice(wrapEnd, content.text.length))
+    }
+
     private fun Markdown.appendCodeSpan(element: Element, context: InlineContext) {
         val code = element.wholeText().let { if (context.singleLine) it.replace('\n', ' ') else it }
-        if (!has(MarkdownFeature.INLINE_CODE) || code.isBlank()) return appendText(code, escaper(context))
+        if (!has(MarkdownFeature.INLINE_CODE) || code.isBlank() || (context.tableCell && '|' in code)) {
+            // GFM splits table cells at pipes even inside code spans
+            return appendText(code, escaper(context))
+        }
         val fence = "`".repeat(code.longestRunOf('`') + 1)
         val padding = if (code.startsWith('`') || code.endsWith('`')) " " else ""
         appendSyntax("$fence$padding$code$padding$fence")
@@ -271,6 +308,9 @@ internal class HtmlToMarkdown(private val features: Set<MarkdownFeature>, privat
         )
 
     private companion object {
+        val BOLD_DELIMITERS = listOf("**", "__")
+        val ITALIC_DELIMITERS = listOf("*", "_")
+        val STRIKETHROUGH_DELIMITERS = listOf("~~")
         const val BLOCK_SEPARATOR = "\n\n"
         const val LINE_SEPARATOR = "\n"
         const val LANGUAGE_CLASS_PREFIX = "language-"
@@ -291,9 +331,30 @@ private class Markdown(private val preceding: Char? = null) {
     val text = StringBuilder()
     val entities = mutableListOf<MatrixInlineEntity>()
 
-    private val last: Char? get() = text.lastOrNull() ?: preceding
+    val last: Char? get() = text.lastOrNull() ?: preceding
 
     fun isAtLineStart() = last == null || last == '\n'
+
+    /** The character the markdown parser sees at [index]: entities are masked with letter-like characters. */
+    fun charClass(index: Int): Char = if (entities.any { index >= it.start && index < it.end }) ENTITY_CHAR else text[index]
+
+    /** Where the punctuation from [start] ends, but not past [end] nor into an entity. */
+    fun punctuationEnd(start: Int, end: Int): Int {
+        var index = start
+        while (index < end && charClass(index).isMarkdownPunctuation()) {
+            index += if (text[index] == '\\' && index + 1 < end) 2 else 1
+        }
+        return index
+    }
+
+    /** Where the punctuation before [end] starts, but not before [start] nor into an entity. */
+    fun punctuationStart(start: Int, end: Int): Int {
+        var index = end
+        while (index > start && charClass(index - 1).isMarkdownPunctuation()) {
+            index -= if (index - 2 >= start && text[index - 2] == '\\') 2 else 1
+        }
+        return index
+    }
 
     fun appendSyntax(syntax: String) {
         text.append(syntax)
@@ -361,3 +422,90 @@ private fun String.longestRunOf(char: Char): Int {
     }
     return longest
 }
+
+private const val ENTITY_CHAR = 'x'
+
+private fun Char.isMarkdownPunctuation() = this in ASCII_PUNCTUATION || when (category) {
+    CharCategory.CONNECTOR_PUNCTUATION, CharCategory.DASH_PUNCTUATION, CharCategory.START_PUNCTUATION,
+    CharCategory.END_PUNCTUATION, CharCategory.INITIAL_QUOTE_PUNCTUATION, CharCategory.FINAL_QUOTE_PUNCTUATION,
+    CharCategory.OTHER_PUNCTUATION, CharCategory.MATH_SYMBOL, CharCategory.CURRENCY_SYMBOL,
+    CharCategory.MODIFIER_SYMBOL, CharCategory.OTHER_SYMBOL,
+    -> true
+    else -> false
+}
+
+private fun Char?.isPunctuationOrBlank() = this == null || isWhitespace() || isMarkdownPunctuation()
+
+/**
+ * Whether a CommonMark delimiter run of [delimiter] can open between [before] and [first] and close between [last]
+ * and [after], where null is the start or end of a line. A delimiter next to the same character would join its run.
+ */
+private fun canWrap(delimiter: Char, before: Char?, first: Char, last: Char, after: Char?): Boolean {
+    if (before == delimiter || after == delimiter || first == delimiter || last == delimiter) return false
+    val leftFlanking = !first.isWhitespace() && (!first.isMarkdownPunctuation() || before.isPunctuationOrBlank())
+    val rightFlanking = !last.isWhitespace() && (!last.isMarkdownPunctuation() || after.isPunctuationOrBlank())
+    if (!leftFlanking || !rightFlanking) return false
+    if (delimiter != '_') return true
+    // Underscores can't open or close within a word
+    val opensWithin = before != null && !before.isWhitespace() && !before.isMarkdownPunctuation()
+    val closesWithin = after != null && !after.isWhitespace() && !after.isMarkdownPunctuation()
+    return !opensWithin && !closesWithin
+}
+
+/** The first character after [this] element's markdown, as far as the HTML tells: null if a line ends there. */
+private fun Element.followingChar(): Char? {
+    var node: Node = this
+    while (true) {
+        val next = node.nextSibling()
+        if (next == null) {
+            val parent = node.parent() as? Element ?: return null
+            when (parent.normalName()) {
+                in FORMATTING_TAGS -> return '*'
+                "a" -> return ']'
+                "span" -> if (parent.hasAttr("data-mx-spoiler")) return '|'
+                in INLINE_BLOCK_ENDS -> return null
+            }
+            node = parent
+            continue
+        }
+        when {
+            next is TextNode -> next.wholeText.firstOrNull()?.let { return if (it.isWhitespace()) ' ' else it }
+            next is Element && next.normalName() in INLINE_BLOCK_ENDS -> return null
+            next is Element && next.normalName() in FORMATTING_TAGS -> return '*'
+            next is Element && next.normalName() == "code" -> return '`'
+            next is Element && next.normalName() == "a" ->
+                return if (MatrixPatterns.parseMatrixLink(next.attr("href"), isAutoLink = false) is MatrixToLink.UserMention) ENTITY_CHAR else '['
+            next is Element && next.normalName() == "img" -> return if (next.attr("src").startsWith("mxc://")) ENTITY_CHAR else '!'
+            next is Element -> next.text().firstOrNull()?.let { return it }
+        }
+        node = next
+    }
+}
+
+/** Merges each run of adjacent formatting elements of the same kind and attributes into its first element. */
+private fun Element.mergeAdjacentFormatting() {
+    for (element in getAllElements()) {
+        val kind = element.formattingKind() ?: continue
+        while (true) {
+            val next = element.nextSibling() as? Element ?: break
+            if (next.formattingKind() != kind || next.attributes() != element.attributes()) break
+            element.appendChildren(next.childNodes())
+            next.remove()
+        }
+    }
+}
+
+private fun Element.formattingKind(): String? = when (normalName()) {
+    "b", "strong" -> "strong"
+    "i", "em" -> "em"
+    "s", "del", "strike" -> "del"
+    "code" -> "code"
+    else -> null
+}
+
+private val FORMATTING_TAGS = setOf("b", "strong", "i", "em", "s", "del", "strike")
+
+private val INLINE_BLOCK_ENDS = setOf(
+    "body", "br", "p", "div", "h1", "h2", "h3", "h4", "h5", "h6", "blockquote", "pre", "ul", "ol", "li", "table", "tr",
+    "th", "td", "hr", "details", "summary",
+)

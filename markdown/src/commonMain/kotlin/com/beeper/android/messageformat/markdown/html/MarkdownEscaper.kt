@@ -2,6 +2,8 @@ package com.beeper.android.messageformat.markdown.html
 
 import com.beeper.android.messageformat.markdown.MarkdownFeature
 
+internal const val ASCII_PUNCTUATION = "!\"#$%&'()*+,-./:;<=>?@[\\]^_`{|}~"
+
 /** Escapes the characters of plain text that would otherwise be read as markdown of [features]. */
 internal class MarkdownEscaper(
     private val features: Set<MarkdownFeature>,
@@ -76,7 +78,6 @@ internal class MarkdownEscaper(
     private fun Char?.isKnownBlank() = this != null && isWhitespace()
 
     private companion object {
-        const val ASCII_PUNCTUATION = "!\"#$%&'()*+,-./:;<=>?@[\\]^_`{|}~"
         val HEADING_START = Regex("""#{1,6}(?:[ \t]|$)""")
         val THEMATIC_BREAK = Regex("""([-*_])(?:[ \t]*\1){2,}[ \t]*""")
         val ORDERED_LIST_START = Regex("""\d{1,9}([.)])(?:[ \t]|$)""")

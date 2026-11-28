@@ -28,8 +28,8 @@ internal fun MatrixInlineEntity.toHtml(visibleText: String): String = when (this
 }
 
 private fun inlineImageHtml(image: InlineImageInfo): String {
-    if (image.isEmote) {
-        val shortcode = image.emoteShortcode.orEmpty()
+    val shortcode = image.emoteShortcode
+    if (image.isEmote && shortcode != null) {
         return customEmoteHtml(escapeHtml(image.uri), escapeHtml(shortcode), image.alt?.let(::escapeHtml), image.width, image.height)
     }
     val attributes = listOfNotNull(
