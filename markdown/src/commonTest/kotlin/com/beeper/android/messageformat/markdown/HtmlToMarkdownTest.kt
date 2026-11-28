@@ -48,7 +48,7 @@ class HtmlToMarkdownTest {
     @Test
     fun formatting() {
         assertRoundTrip("**bold** *italic* ~~struck~~ `code` ||spoiler|| ||reason|spoiler||")
-        assertRoundTrip("**bold _and italic_**")
+        assertRoundTrip("__bold *and italic*__")
         assertRoundTrip("one\ntwo\n\nnew paragraph")
         assertRoundTrip("``code with ` tick``")
     }
@@ -72,6 +72,20 @@ class HtmlToMarkdownTest {
         assertEquals("<strong>a</strong><em>b</em>", reparsedHtml("<strong>a</strong><em>b</em>"))
         assertEquals("<strong><em>a</em></strong>", reparsedHtml("<strong><em>a</em></strong>"))
         assertEquals("<em><strong>a</strong> b</em>", reparsedHtml("<em><strong>a</strong> b</em>"))
+    }
+
+    @Test
+    fun nestedFormattingAtTheEdgeOfAWordStays() {
+        assertEquals("<strong>a<em>b</em></strong>", reparsedHtml("<strong>a<em>b</em></strong>"))
+        assertEquals("x<em><strong>a</strong>b</em>", reparsedHtml("x<em><strong>a</strong>b</em>"))
+        assertEquals("x<strong><em>a</em>b</strong>y", reparsedHtml("x<strong><em>a</em>b</strong>y"))
+    }
+
+    @Test
+    fun movedPunctuationNeverComesFromLinksOrCode() {
+        assertEquals("y<a href=\"https://e.org\">l</a>y", reparsedHtml("y<strong><a href=\"https://e.org\">l</a></strong>y"))
+        assertEquals("<code>x</code>y", reparsedHtml("<strong><code>x</code></strong>y"))
+        assertEquals("x(<em>a</em>)y", reparsedHtml("x<em><strong>(a)</strong></em>y"))
     }
 
     @Test
