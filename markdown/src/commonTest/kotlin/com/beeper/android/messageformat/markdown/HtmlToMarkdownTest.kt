@@ -79,6 +79,10 @@ class HtmlToMarkdownTest {
         assertEquals("<strong>a<em>b</em></strong>", reparsedHtml("<strong>a<em>b</em></strong>"))
         assertEquals("x<em><strong>a</strong>b</em>", reparsedHtml("x<em><strong>a</strong>b</em>"))
         assertEquals("x<strong><em>a</em>b</strong>y", reparsedHtml("x<strong><em>a</em>b</strong>y"))
+        // Only sharing both runs keeps both here, which swaps their nesting
+        assertEquals("<em><strong>a</strong></em>x", reparsedHtml("<strong><em>a</em></strong>x"))
+        assertEquals("<strong>a</strong><em>b</em>x", reparsedHtml("<strong>a</strong><em>b</em>x"))
+        assertEquals("<strong>*<del>a</del>*x</strong>x", reparsedHtml("<strong>*<del>a</del>*x</strong>x"))
     }
 
     @Test

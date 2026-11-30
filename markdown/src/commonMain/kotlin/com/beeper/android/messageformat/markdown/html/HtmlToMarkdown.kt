@@ -228,21 +228,24 @@ internal class HtmlToMarkdown(private val features: Set<MarkdownFeature>, privat
             val trailingPunctuation = if (punctuationOutside) source.edgeText(first = false)?.removeEdgePunctuation(fromStart = false).orEmpty() else ""
             val before = leadingPunctuation.lastOrNull() ?: last
             val after = trailingPunctuation.firstOrNull() ?: context.after
-            val enclosingBefore = precedingSyntax.takeIf { leadingPunctuation.isEmpty() }
-            val enclosingAfter = context.after.takeIf { trailingPunctuation.isEmpty() && context.afterIsDelimiter }
-            val shareable = listOfNotNull(enclosingBefore, enclosingAfter).filter { char -> delimiters.any { it[0] == char } }
-            val candidates = when {
-                shareable.size == 1 && context.mustShareRun -> delimiters.filter { it[0] == shareable[0] }
-                // Sharing both runs would swap the nesting
-                shareable.size == 2 -> delimiters.filter { it[0] !in shareable }
+            val enclosing = listOfNotNull(
+                precedingSyntax.takeIf { leadingPunctuation.isEmpty() },
+                context.after.takeIf { trailingPunctuation.isEmpty() && context.afterIsDelimiter },
+            )
+            val candidates = if (context.mustShareRun && delimiters.any { it[0] in enclosing }) {
+                delimiters.filter { it[0] in enclosing }
+            } else {
                 // A shared run is harder to read
-                else -> delimiters.sortedBy { it[0] in shareable }
+                delimiters.sortedBy { it[0] in enclosing }
             }
-            val (delimiter, shareRuns) = listOf(false, true).firstNotNullOfOrNull { shareRuns ->
+            val closedBefore = closedRun?.takeIf { it.end == text.length && leadingPunctuation.isEmpty() }
+            val (delimiter, shareRuns, outline) = listOf(false, true).firstNotNullOfOrNull { shareRuns ->
                 val outline = contentOutline(source, context, shareRuns)
                 candidates.firstOrNull {
-                    fits(it[0], before, outline, after, sharesBefore = it[0] == enclosingBefore, sharesAfter = it[0] == enclosingAfter)
-                }?.to(shareRuns)
+                    // A delimiter right after closing ones of the same character shares their run
+                    val closed = closedBefore?.takeIf { run -> run.delimiter == it[0] }
+                    fits(it[0], closed?.precededBy ?: before, outline, after, beforeRunCloses = closed != null)
+                }?.let { Triple(it, shareRuns, outline) }
             } ?: continue
             val reason = element.attr("data-mx-spoiler").replace("|", "").collapseLineBreaks().trim()
             val opening = if (reason.isEmpty()) delimiter else "$delimiter$reason|"
@@ -255,6 +258,8 @@ internal class HtmlToMarkdown(private val features: Set<MarkdownFeature>, privat
             appendSyntax(opening)
             append(content.slice(start, end))
             appendSyntax(delimiter)
+            // A run that already closes nested formatting isn't shared again
+            closedRun = ClosedRun(text.length, delimiter[0], outline.last { !it.isWhitespace() }).takeIf { content.text[end - 1] != delimiter[0] }
             append(content.slice(end, content.text.length))
             appendText(trailingPunctuation, escaper(context))
             return
@@ -263,8 +268,8 @@ internal class HtmlToMarkdown(private val features: Set<MarkdownFeature>, privat
     }
 
     /**
-     * The outline of [element]'s content. If it [shareRuns], strong or emphasis at only one edge of the other shares
-     * the delimiter run there, so that its own delimiters aren't seen there. Otherwise, sharing a run only ever makes
+     * The outline of [element]'s content. If it [shareRuns], strong or emphasis at an edge of the other shares the
+     * delimiter run there, so that its own delimiters aren't seen there. Otherwise, sharing a run only ever makes
      * the delimiters open and close more readily than the outline tells.
      */
     private fun contentOutline(element: Element, context: InlineContext, shareRuns: Boolean): String {
@@ -275,7 +280,7 @@ internal class HtmlToMarkdown(private val features: Set<MarkdownFeature>, privat
         val last = outlines.indexOfLast { it.isNotBlank() }
         return outlines.withIndex().joinToString("") { (index, outline) ->
             val node = nodes[index]
-            val sharesRun = (index == first) != (index == last) && node is Element && delimitersFor(node).isNotEmpty() &&
+            val sharesRun = (index == first || index == last) && node is Element && delimitersFor(node).isNotEmpty() &&
                 setOf(element.formattingKind(), node.formattingKind()) == setOf("strong", "em")
             if (sharesRun) node.childNodes().outline(context) else outline
         }
@@ -432,6 +437,9 @@ private class Markdown(private val preceding: Char? = null) {
     /** The syntax this markdown follows, if all of it is whitespace, which goes outside of enclosing delimiters. */
     val precedingSyntax: Char? get() = preceding.takeIf { text.isBlank() }
 
+    /** The closing delimiters last written, which only stay at the end of this markdown until something follows. */
+    var closedRun: ClosedRun? = null
+
     fun isAtLineStart() = last == null || last == '\n'
 
     fun toContent() = MatrixMarkdownContent(text.toString(), entities)
@@ -502,25 +510,36 @@ private const val NESTED_DELIMITER = '.'
 
 /**
  * Whether [delimiter] runs open and close around content with [outline] between [before] and [after], where null is
- * the start or end of a line. Whitespace at the content's edges goes outside of the delimiters. A delimiter next to
- * the same character, even an escaped one, would join its run, unless it [sharesBefore] or [sharesAfter] the run of
- * an enclosing delimiter on purpose.
+ * the start or end of a line. Whitespace at the content's edges goes outside of the delimiters. If [beforeRunCloses],
+ * the opening run also closes formatting before it.
  */
-private fun fits(delimiter: Char, before: Char?, outline: String, after: Char?, sharesBefore: Boolean, sharesAfter: Boolean): Boolean {
+private fun fits(delimiter: Char, before: Char?, outline: String, after: Char?, beforeRunCloses: Boolean): Boolean {
     val first = outline.firstOrNull { !it.isWhitespace() } ?: return false
     val last = outline.last { !it.isWhitespace() }
-    val outside = (if (outline.first().isWhitespace()) ' ' else before) to (if (outline.last().isWhitespace()) ' ' else after)
-    val (opensAfter, closesBefore) = outside
-    // The spoiler lexer reads escaped pipes outside of its delimiters as text, unlike emphasis and strikethrough
-    val outsideJoins = delimiter != '|'
-    val adjacent = listOfNotNull(opensAfter.takeIf { outsideJoins && !sharesBefore }, first, last, closesBefore.takeIf { outsideJoins && !sharesAfter })
-    if (delimiter in adjacent) return false
-    val opens = !first.isMarkdownPunctuation() || opensAfter.isBlankOrPunctuation()
-    val closes = !last.isMarkdownPunctuation() || closesBefore.isBlankOrPunctuation()
-    // Underscores can't open or close within a word
-    val withinWord = delimiter == '_' && (!opensAfter.isBlankOrPunctuation() || !closesBefore.isBlankOrPunctuation())
-    return opens && closes && !withinWord
+    val opensAfter = if (outline.first().isWhitespace()) ' ' else before
+    val closesBefore = if (outline.last().isWhitespace()) ' ' else after
+    // jetbrains-markdown doesn't close a run right after an escaped character of the same kind
+    if (last == delimiter) return false
+    return canOpen(delimiter, opensAfter, first) && (!beforeRunCloses || canClose(delimiter, opensAfter, first)) &&
+        canClose(delimiter, last, closesBefore)
 }
+
+/** The closing [delimiter] run ending at [end] in markdown, and the character [precededBy] as markdown reads it. */
+private data class ClosedRun(val end: Int, val delimiter: Char, val precededBy: Char)
+
+// CommonMark's rules for delimiter runs between the characters before and after them, null at a line's edges
+
+private fun isLeftFlanking(before: Char?, after: Char?) =
+    after != null && !after.isWhitespace() && (!after.isMarkdownPunctuation() || before.isBlankOrPunctuation())
+
+private fun isRightFlanking(before: Char?, after: Char?) =
+    before != null && !before.isWhitespace() && (!before.isMarkdownPunctuation() || after.isBlankOrPunctuation())
+
+private fun canOpen(delimiter: Char, before: Char?, after: Char?) = isLeftFlanking(before, after) &&
+    (delimiter != '_' || !isRightFlanking(before, after) || before?.isMarkdownPunctuation() == true)
+
+private fun canClose(delimiter: Char, before: Char?, after: Char?) = isRightFlanking(before, after) &&
+    (delimiter != '_' || !isLeftFlanking(before, after) || after?.isMarkdownPunctuation() == true)
 
 /** The child text node at the start or end of this element, if it starts or ends with text. */
 private fun Element.edgeText(first: Boolean): TextNode? = (if (first) childNodes().firstOrNull() else childNodes().lastOrNull()) as? TextNode
