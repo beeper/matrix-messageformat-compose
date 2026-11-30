@@ -48,7 +48,7 @@ class HtmlToMarkdownTest {
     @Test
     fun formatting() {
         assertRoundTrip("**bold** *italic* ~~struck~~ `code` ||spoiler|| ||reason|spoiler||")
-        assertRoundTrip("**bold *and italic***")
+        assertRoundTrip("**bold _and italic_**")
         assertRoundTrip("one\ntwo\n\nnew paragraph")
         assertRoundTrip("``code with ` tick``")
     }
@@ -75,8 +75,7 @@ class HtmlToMarkdownTest {
 
     @Test
     fun nestedFormattingAtTheEdgeOfAWordStays() {
-        // Markdown can't tell the nesting order of `***a***`
-        assertEquals("<em><strong>a</strong></em>", reparsedHtml("<strong><em>a</em></strong>"))
+        assertEquals("<strong><em>a</em></strong>", reparsedHtml("<strong><em>a</em></strong>"))
         assertEquals("<strong>a<em>b</em></strong>", reparsedHtml("<strong>a<em>b</em></strong>"))
         assertEquals("x<em><strong>a</strong>b</em>", reparsedHtml("x<em><strong>a</strong>b</em>"))
         assertEquals("x<strong><em>a</em>b</strong>y", reparsedHtml("x<strong><em>a</em>b</strong>y"))

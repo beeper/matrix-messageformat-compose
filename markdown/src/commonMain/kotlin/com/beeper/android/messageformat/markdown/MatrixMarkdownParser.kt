@@ -58,7 +58,7 @@ class MatrixMarkdownParser(
      * Formatting that this markdown can't express is left out, keeping its text.
      */
     fun fromHtml(html: String): MatrixMarkdownContent =
-        HtmlToMarkdown(flavour.features, flavour.stripEscapeBackslashes, ::toHtml).convert(html)
+        HtmlToMarkdown(flavour.features, flavour.stripEscapeBackslashes).convert(html)
 
     fun toDraft(markdown: String, entities: List<MatrixInlineEntity> = emptyList()): MatrixFormattedMessageDraft =
         toDraft(MatrixMarkdownContent(markdown, entities))

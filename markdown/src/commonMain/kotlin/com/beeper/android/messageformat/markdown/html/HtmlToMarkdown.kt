@@ -16,15 +16,12 @@ import org.jsoup.nodes.TextNode
  * Formatting that [features] can't express becomes its plain text. Plain text is escaped where it would read as
  * markdown, unless [escapeText] is off because backslashes stay as typed.
  */
-internal class HtmlToMarkdown(
-    private val features: Set<MarkdownFeature>,
-    private val escapeText: Boolean,
-    private val toHtml: (MatrixMarkdownContent) -> String,
-) {
+internal class HtmlToMarkdown(private val features: Set<MarkdownFeature>, private val escapeText: Boolean) {
 
     fun convert(html: String): MatrixMarkdownContent {
         val body = Jsoup.parseBodyFragment(html).body()
         body.select("mx-reply").remove()
+        body.unwrapNestedFormatting()
         body.mergeAdjacentFormatting()
         val markdown = blocks(body.childNodes(), BLOCK_SEPARATOR)
         return markdown.toContent()
@@ -148,75 +145,50 @@ internal class HtmlToMarkdown(
         return result
     }
 
-    /**
-     * [nodes] as inline markdown. A [singleLine] has spaces in place of line breaks.
-     * The markdown is checked with [toHtml]: formatting that wouldn't come back from it, or would change its text,
-     * links or code, is left out, and text is fully escaped where the minimal escaping isn't enough.
-     */
-    private fun inline(nodes: List<Node>, singleLine: Boolean = false, tableCell: Boolean = false): Markdown {
-        fun write(wrappings: Map<Element, Wrapping>, escapeAll: Boolean) = Markdown().apply {
-            val context = InlineContext(singleLine, tableCell, linkLabel = false, wrappings, escapeAll)
-            nodes.forEach { appendInline(it, context) }
-        }
-        fun facts(markdown: Markdown) = RenderedFacts.of(toHtml(markdown.toContent()))
-        val expected = facts(write(emptyMap(), escapeAll = true))
-        fun keeps(markdown: Markdown, wrappings: Map<Element, Wrapping>) =
-            facts(markdown) == expected.copy(formatting = wrappings.keys.mapNotNull { it.formattingKind() }.groupingBy { it }.eachCount())
-
-        val formatting = nodes.flatMap { (it as? Element)?.getAllElements().orEmpty() }.filter { wrappingsFor(it).isNotEmpty() }
-        val preferred = formatting.associateWith { wrappingsFor(it).first() }
-        write(preferred, escapeAll = false).let { if (keeps(it, preferred)) return it }
-        val escapeAll = !keeps(write(emptyMap(), escapeAll = false), emptyMap())
-        var wrappings = emptyMap<Element, Wrapping>()
-        for (element in formatting) {
-            wrappings = wrappingsFor(element).asSequence()
-                .map { wrappings + (element to it) }
-                .firstOrNull { keeps(write(it, escapeAll), it) }
-                ?: wrappings
-        }
-        return write(wrappings, escapeAll)
-    }
-
-    /** How [element] may be formatted, in order of preference. */
-    private fun wrappingsFor(element: Element): List<Wrapping> {
-        val delimiters = when (element.formattingKind()) {
-            "strong" -> listOf("**", "__").takeIf { has(MarkdownFeature.BOLD) }
-            "em" -> listOf("*", "_").takeIf { has(MarkdownFeature.ITALIC) }
-            "del" -> listOf("~~").takeIf { has(MarkdownFeature.STRIKETHROUGH) }
-            "spoiler" -> listOf("||").takeIf { has(MarkdownFeature.SPOILER) }
-            else -> null
-        }.orEmpty()
-        return delimiters.map { Wrapping(it, punctuationOutside = false) } + delimiters.map { Wrapping(it, punctuationOutside = true) }
-    }
+    /** [nodes] as inline markdown. A [singleLine] has spaces in place of line breaks. */
+    private fun inline(nodes: List<Node>, singleLine: Boolean = false, tableCell: Boolean = false): Markdown =
+        Markdown().apply { appendNodes(nodes, InlineContext(singleLine, tableCell, linkLabel = false, after = null, afterIsDelimiter = false, mustShareRun = false)) }
 
     /**
-     * Formatting with [delimiter]. With [punctuationOutside], punctuation at the edges of the formatted text goes
-     * outside of the delimiters, which can't always open or close next to punctuation.
+     * Where inline nodes are written. [after] is the character that follows them, null where a line ends, and
+     * [afterIsDelimiter] whether it is the closing delimiter of the formatting they are in. Strong or emphasis at one
+     * edge of the other [mustShareRun] there if the enclosing delimiters expect it.
      */
-    private data class Wrapping(val delimiter: String, val punctuationOutside: Boolean)
-
-    /** Formatting elements are written with their [wrappings] and are transparent without one. */
     private data class InlineContext(
         val singleLine: Boolean,
         val tableCell: Boolean,
         val linkLabel: Boolean,
-        val wrappings: Map<Element, Wrapping>,
-        val escapeAll: Boolean,
+        val after: Char?,
+        val afterIsDelimiter: Boolean,
+        val mustShareRun: Boolean,
     )
 
-    private fun Markdown.appendInline(node: Node, context: InlineContext) {
-        when (node) {
-            is TextNode -> appendText(node.wholeText.collapseLineBreaks(), escaper(context))
-            is Element -> appendElement(node, context)
+    private fun Markdown.appendNodes(nodes: List<Node>, context: InlineContext) {
+        val contexts = arrayOfNulls<InlineContext>(nodes.size)
+        var restStart: Char? = null
+        var restIsBlank = true
+        for (index in nodes.indices.reversed()) {
+            // Whitespace at the end of formatted content goes outside of its delimiters
+            contexts[index] = if (restIsBlank && context.afterIsDelimiter) context else context.copy(
+                after = restStart?.let { if (it.isWhitespace()) ' ' else it } ?: context.after,
+                afterIsDelimiter = false,
+            )
+            val outline = nodes[index].outline(context)
+            outline.firstOrNull()?.let { restStart = it }
+            if (outline.isNotBlank()) restIsBlank = false
+        }
+        nodes.forEachIndexed { index, node ->
+            when (node) {
+                is TextNode -> appendText(node.wholeText.collapseLineBreaks(), escaper(context))
+                is Element -> appendElement(node, contexts[index]!!)
+            }
         }
     }
 
-    private fun Markdown.appendChildren(element: Element, context: InlineContext) {
-        element.childNodes().forEach { appendInline(it, context) }
-    }
+    private fun Markdown.appendChildren(element: Element, context: InlineContext) = appendNodes(element.childNodes(), context)
 
     private fun Markdown.appendElement(element: Element, context: InlineContext) {
-        when (val kind = element.formattingKind()) {
+        when (element.formattingKind()) {
             "code" -> appendCodeSpan(element, context)
             null -> when (element.normalName()) {
                 "a" -> appendLink(element, context)
@@ -229,86 +201,171 @@ internal class HtmlToMarkdown(
                 }
                 else -> appendChildren(element, context)
             }
-            else -> {
-                val wrapping = context.wrappings[element] ?: return appendChildren(element, context)
-                val delimiter = wrapping.delimiter
-                val reason = if (kind == "spoiler") element.attr("data-mx-spoiler").replace("|", "").collapseLineBreaks().trim() else ""
-                val opening = if (reason.isEmpty()) delimiter else "$delimiter$reason|"
-                appendWrapped(element, context, opening, closing = delimiter, wrapping.punctuationOutside)
+            else -> appendFormatted(element, context)
+        }
+    }
+
+    /** The markdown delimiters that may format [element], in order of preference. */
+    private fun delimitersFor(element: Element): List<String> = when (element.formattingKind()) {
+        "strong" -> listOf("**", "__").takeIf { has(MarkdownFeature.BOLD) }
+        "em" -> listOf("*", "_").takeIf { has(MarkdownFeature.ITALIC) }
+        "del" -> listOf("~~").takeIf { has(MarkdownFeature.STRIKETHROUGH) }
+        "spoiler" -> listOf("||").takeIf { has(MarkdownFeature.SPOILER) }
+        else -> null
+    }.orEmpty()
+
+    /**
+     * Wraps [element]'s content in the first of its delimiters that opens and closes where it is, with surrounding
+     * whitespace outside of them. If none does, punctuation at the edges of the element's text goes outside of the
+     * delimiters, and if none does even then, the content stays unformatted.
+     */
+    private fun Markdown.appendFormatted(element: Element, context: InlineContext) {
+        val delimiters = delimitersFor(element)
+        for (punctuationOutside in listOf(false, true)) {
+            val source = if (punctuationOutside) element.clone() else element
+            val leadingPunctuation = if (punctuationOutside) source.edgeText(first = true)?.removeEdgePunctuation(fromStart = true).orEmpty() else ""
+            // A text that is all punctuation is all leading
+            val trailingPunctuation = if (punctuationOutside) source.edgeText(first = false)?.removeEdgePunctuation(fromStart = false).orEmpty() else ""
+            val before = leadingPunctuation.lastOrNull() ?: last
+            val after = trailingPunctuation.firstOrNull() ?: context.after
+            val enclosingBefore = precedingSyntax.takeIf { leadingPunctuation.isEmpty() }
+            val enclosingAfter = context.after.takeIf { trailingPunctuation.isEmpty() && context.afterIsDelimiter }
+            val shareable = listOfNotNull(enclosingBefore, enclosingAfter).filter { char -> delimiters.any { it[0] == char } }
+            val candidates = when {
+                shareable.size == 1 && context.mustShareRun -> delimiters.filter { it[0] == shareable[0] }
+                // Sharing both runs would swap the nesting
+                shareable.size == 2 -> delimiters.filter { it[0] !in shareable }
+                // A shared run is harder to read
+                else -> delimiters.sortedBy { it[0] in shareable }
             }
+            val (delimiter, shareRuns) = listOf(false, true).firstNotNullOfOrNull { shareRuns ->
+                val outline = contentOutline(source, context, shareRuns)
+                candidates.firstOrNull {
+                    fits(it[0], before, outline, after, sharesBefore = it[0] == enclosingBefore, sharesAfter = it[0] == enclosingAfter)
+                }?.to(shareRuns)
+            } ?: continue
+            val reason = element.attr("data-mx-spoiler").replace("|", "").collapseLineBreaks().trim()
+            val opening = if (reason.isEmpty()) delimiter else "$delimiter$reason|"
+            val contentContext = context.copy(after = delimiter[0], afterIsDelimiter = true, mustShareRun = shareRuns)
+            val content = Markdown(preceding = delimiter[0]).apply { appendChildren(source, contentContext) }
+            val start = content.text.indexOfFirst { !it.isWhitespace() }
+            val end = content.text.indexOfLast { !it.isWhitespace() } + 1
+            appendText(leadingPunctuation, escaper(context))
+            append(content.slice(0, start))
+            appendSyntax(opening)
+            append(content.slice(start, end))
+            appendSyntax(delimiter)
+            append(content.slice(end, content.text.length))
+            appendText(trailingPunctuation, escaper(context))
+            return
+        }
+        appendChildren(element, context)
+    }
+
+    /**
+     * The outline of [element]'s content. If it [shareRuns], strong or emphasis at only one edge of the other shares
+     * the delimiter run there, so that its own delimiters aren't seen there. Otherwise, sharing a run only ever makes
+     * the delimiters open and close more readily than the outline tells.
+     */
+    private fun contentOutline(element: Element, context: InlineContext, shareRuns: Boolean): String {
+        val nodes = element.childNodes()
+        if (!shareRuns) return nodes.outline(context)
+        val outlines = nodes.map { it.outline(context) }
+        val first = outlines.indexOfFirst { it.isNotBlank() }
+        val last = outlines.indexOfLast { it.isNotBlank() }
+        return outlines.withIndex().joinToString("") { (index, outline) ->
+            val node = nodes[index]
+            val sharesRun = (index == first) != (index == last) && node is Element && delimitersFor(node).isNotEmpty() &&
+                setOf(element.formattingKind(), node.formattingKind()) == setOf("strong", "em")
+            if (sharesRun) node.childNodes().outline(context) else outline
         }
     }
 
     /**
-     * Wraps [element]'s content in [opening] and [closing], keeping surrounding whitespace outside of them, and with
-     * [punctuationOutside] also the punctuation at the edges of its text.
+     * The characters of [this] nodes' markdown as delimiters next to it see them. Entities are letters, and nested
+     * formatting is punctuation that differs from the enclosing delimiters.
      */
-    private fun Markdown.appendWrapped(
-        element: Element,
-        context: InlineContext,
-        opening: String,
-        closing: String,
-        punctuationOutside: Boolean,
-    ) {
-        val children = element.childNodes()
-        val firstText = (children.firstOrNull() as? TextNode)?.wholeText.orEmpty()
-        val lastText = (children.lastOrNull() as? TextNode)?.wholeText.orEmpty()
-        val leadingPunctuation = if (punctuationOutside) firstText.takeWhile(Char::isPunctuation) else ""
-        val trailingPunctuation = if (punctuationOutside) {
-            // A text that is all punctuation stays leading
-            lastText.drop(if (children.size == 1) leadingPunctuation.length else 0).takeLastWhile(Char::isPunctuation)
-        } else {
-            ""
-        }
-        val content = Markdown(preceding = opening.last()).apply {
-            children.forEachIndexed { index, child ->
-                if (child !is TextNode) return@forEachIndexed appendInline(child, context)
-                var text = child.wholeText
-                if (index == 0) text = text.removePrefix(leadingPunctuation)
-                if (index == children.lastIndex) text = text.removeSuffix(trailingPunctuation)
-                appendText(text.collapseLineBreaks(), escaper(context))
+    private fun List<Node>.outline(context: InlineContext): String = joinToString("") { it.outline(context) }
+
+    private fun Node.outline(context: InlineContext): String = when (this) {
+        is TextNode -> wholeText.collapseLineBreaks()
+        is Element -> when {
+            delimitersFor(this).isNotEmpty() -> {
+                // Punctuation at the edges of nested formatting may go outside of its delimiters
+                val inner = childNodes().outline(context).trim()
+                val leading = inner.takeWhile { it.isMarkdownPunctuation() }
+                val trailing = inner.takeLastWhile { it.isMarkdownPunctuation() }
+                "$leading$NESTED_DELIMITER$inner$NESTED_DELIMITER$trailing"
             }
+            formattingKind() == "code" -> if (writesCodeSpan(this, context)) "`" else codeText(this, context)
+            normalName() == "a" -> when (linkWriting(this, context)) {
+                LinkWriting.MENTION -> ENTITY_CHAR.toString()
+                LinkWriting.MARKDOWN -> "[)"
+                LinkWriting.TEXT -> childNodes().outline(context)
+            }
+            normalName() == "img" -> when {
+                attr("src").startsWith(MXC_SCHEME) -> ENTITY_CHAR.toString()
+                imageMarkdownAlt(this, context) != null -> "!)"
+                else -> attr("alt")
+            }
+            normalName() == "br" || normalName() in BLOCK_TAGS -> " "
+            else -> childNodes().outline(context)
         }
-        appendText(leadingPunctuation, escaper(context))
-        if (content.text.isBlank()) {
-            append(content)
-            return appendText(trailingPunctuation, escaper(context))
-        }
-        val leading = content.text.takeWhile(Char::isWhitespace).length
-        val trailing = content.text.takeLastWhile(Char::isWhitespace).length
-        append(content.slice(0, leading))
-        appendSyntax(opening)
-        append(content.slice(leading, content.text.length - trailing))
-        appendSyntax(closing)
-        append(content.slice(content.text.length - trailing, content.text.length))
-        appendText(trailingPunctuation, escaper(context))
+        else -> ""
+    }
+
+    private fun codeText(element: Element, context: InlineContext) =
+        element.wholeText().let { if (context.singleLine) it.replace('\n', ' ') else it }
+
+    // GFM splits table cells at pipes even inside code spans
+    private fun writesCodeSpan(element: Element, context: InlineContext): Boolean {
+        val code = codeText(element, context)
+        return has(MarkdownFeature.INLINE_CODE) && code.isNotBlank() && !(context.tableCell && '|' in code)
     }
 
     private fun Markdown.appendCodeSpan(element: Element, context: InlineContext) {
-        val code = element.wholeText().let { if (context.singleLine) it.replace('\n', ' ') else it }
-        if (!has(MarkdownFeature.INLINE_CODE) || code.isBlank() || (context.tableCell && '|' in code)) {
-            // GFM splits table cells at pipes even inside code spans
-            return appendText(code, escaper(context))
-        }
+        val code = codeText(element, context)
+        if (!writesCodeSpan(element, context)) return appendText(code, escaper(context))
         val fence = "`".repeat(code.longestRunOf('`') + 1)
         val padding = if (code.startsWith('`') || code.endsWith('`')) " " else ""
         appendSyntax("$fence$padding$code$padding$fence")
     }
 
-    private fun Markdown.appendLink(element: Element, context: InlineContext) {
+    private enum class LinkWriting { MENTION, MARKDOWN, TEXT }
+
+    private fun linkWriting(element: Element, context: InlineContext): LinkWriting {
         val href = element.attr("href")
         val linkText = element.text()
-        val matrixLink = MatrixPatterns.parseMatrixLink(href, isAutoLink = false)
-        if (matrixLink is MatrixToLink.UserMention && linkText.isNotBlank()) {
-            return appendEntity(linkText) { start, end -> MatrixInlineEntity.UserMention(start, end, matrixLink.userId) }
+        if (MatrixPatterns.parseMatrixLink(href, isAutoLink = false) is MatrixToLink.UserMention && linkText.isNotBlank()) {
+            return LinkWriting.MENTION
         }
         val isBareUrl = href == linkText || href == "https://$linkText" || href == "http://$linkText"
-        if (context.linkLabel || !has(MarkdownFeature.INLINE_LINK) || href.isBlank() || isBareUrl) {
-            return appendChildren(element, context)
+        val asMarkdown = !context.linkLabel && has(MarkdownFeature.INLINE_LINK) && href.isNotBlank() && !isBareUrl
+        return if (asMarkdown) LinkWriting.MARKDOWN else LinkWriting.TEXT
+    }
+
+    private fun Markdown.appendLink(element: Element, context: InlineContext) {
+        val href = element.attr("href")
+        when (linkWriting(element, context)) {
+            LinkWriting.MENTION -> {
+                val userId = (MatrixPatterns.parseMatrixLink(href, isAutoLink = false) as MatrixToLink.UserMention).userId
+                appendEntity(element.text()) { start, end -> MatrixInlineEntity.UserMention(start, end, userId) }
+            }
+            LinkWriting.TEXT -> appendChildren(element, context)
+            LinkWriting.MARKDOWN -> {
+                appendSyntax("[")
+                append(Markdown(preceding = '[').apply { appendChildren(element, context.copy(linkLabel = true, after = ']', afterIsDelimiter = false)) })
+                appendSyntax("](${linkDestination(href)}${element.attr("title").takeIf(String::isNotEmpty)?.let(::linkTitle).orEmpty()})")
+            }
         }
-        appendSyntax("[")
-        append(Markdown(preceding = '[').apply { appendChildren(element, context.copy(linkLabel = true)) })
-        appendSyntax("](${linkDestination(href)}${element.attr("title").takeIf(String::isNotEmpty)?.let(::linkTitle).orEmpty()})")
+    }
+
+    /** The alt text a web image is written with as a markdown image, or null if it is written as its alt text. */
+    private fun imageMarkdownAlt(element: Element, context: InlineContext): String? {
+        val alt = element.attr("alt").takeIf(String::isNotBlank)?.collapseLineBreaks().orEmpty()
+        // Image alt texts are sent as typed, so brackets in them can't be escaped
+        val writable = has(MarkdownFeature.IMAGE) && !context.linkLabel && element.attr("src").isNotBlank() && '[' !in alt && ']' !in alt
+        return alt.takeIf { writable }
     }
 
     private fun Markdown.appendImage(element: Element, context: InlineContext) {
@@ -316,11 +373,7 @@ internal class HtmlToMarkdown(
         val alt = element.attr("alt").takeIf(String::isNotBlank)?.collapseLineBreaks()
         val title = element.attr("title").takeIf(String::isNotBlank)?.collapseLineBreaks()
         if (!src.startsWith(MXC_SCHEME)) {
-            // Image alt texts are sent as typed, so brackets in them can't be escaped
-            val markdownAlt = alt.orEmpty().takeIf { '[' !in it && ']' !in it }
-            if (!has(MarkdownFeature.IMAGE) || context.linkLabel || src.isBlank() || markdownAlt == null) {
-                return alt?.let { appendText(it, escaper(context)) } ?: Unit
-            }
+            val markdownAlt = imageMarkdownAlt(element, context) ?: return alt?.let { appendText(it, escaper(context)) } ?: Unit
             return appendSyntax("![$markdownAlt](${linkDestination(src)}${title?.let(::linkTitle).orEmpty()})")
         }
         val image = InlineImageInfo(
@@ -351,7 +404,6 @@ internal class HtmlToMarkdown(
         if (escapeText) features else emptySet(),
         tableCell = context?.tableCell == true,
         linkLabel = context?.linkLabel == true,
-        escapeAll = context?.escapeAll == true,
     )
 
     private companion object {
@@ -375,7 +427,10 @@ private class Markdown(private val preceding: Char? = null) {
     val text = StringBuilder()
     val entities = mutableListOf<MatrixInlineEntity>()
 
-    private val last: Char? get() = text.lastOrNull() ?: preceding
+    val last: Char? get() = text.lastOrNull() ?: preceding
+
+    /** The syntax this markdown follows, if all of it is whitespace, which goes outside of enclosing delimiters. */
+    val precedingSyntax: Char? get() = preceding.takeIf { text.isBlank() }
 
     fun isAtLineStart() = last == null || last == '\n'
 
@@ -434,7 +489,49 @@ private class Markdown(private val preceding: Char? = null) {
     }
 }
 
-private fun Char.isPunctuation() = !isLetterOrDigit() && !isWhitespace()
+/** Stands for the characters of an entity, which markdown never reads. */
+private const val ENTITY_CHAR = 'x'
+
+/** Unicode punctuation and symbols, as CommonMark reads them around delimiters. */
+private fun Char.isMarkdownPunctuation() = !isLetterOrDigit() && !isWhitespace()
+
+private fun Char?.isBlankOrPunctuation() = this == null || isWhitespace() || isMarkdownPunctuation()
+
+/** Stands for the delimiters of nested formatting that doesn't share a run with the enclosing ones. */
+private const val NESTED_DELIMITER = '.'
+
+/**
+ * Whether [delimiter] runs open and close around content with [outline] between [before] and [after], where null is
+ * the start or end of a line. Whitespace at the content's edges goes outside of the delimiters. A delimiter next to
+ * the same character, even an escaped one, would join its run, unless it [sharesBefore] or [sharesAfter] the run of
+ * an enclosing delimiter on purpose.
+ */
+private fun fits(delimiter: Char, before: Char?, outline: String, after: Char?, sharesBefore: Boolean, sharesAfter: Boolean): Boolean {
+    val first = outline.firstOrNull { !it.isWhitespace() } ?: return false
+    val last = outline.last { !it.isWhitespace() }
+    val outside = (if (outline.first().isWhitespace()) ' ' else before) to (if (outline.last().isWhitespace()) ' ' else after)
+    val (opensAfter, closesBefore) = outside
+    // The spoiler lexer reads escaped pipes outside of its delimiters as text, unlike emphasis and strikethrough
+    val outsideJoins = delimiter != '|'
+    val adjacent = listOfNotNull(opensAfter.takeIf { outsideJoins && !sharesBefore }, first, last, closesBefore.takeIf { outsideJoins && !sharesAfter })
+    if (delimiter in adjacent) return false
+    val opens = !first.isMarkdownPunctuation() || opensAfter.isBlankOrPunctuation()
+    val closes = !last.isMarkdownPunctuation() || closesBefore.isBlankOrPunctuation()
+    // Underscores can't open or close within a word
+    val withinWord = delimiter == '_' && (!opensAfter.isBlankOrPunctuation() || !closesBefore.isBlankOrPunctuation())
+    return opens && closes && !withinWord
+}
+
+/** The child text node at the start or end of this element, if it starts or ends with text. */
+private fun Element.edgeText(first: Boolean): TextNode? = (if (first) childNodes().firstOrNull() else childNodes().lastOrNull()) as? TextNode
+
+/** Removes the punctuation at the start or end of this text and returns it. */
+private fun TextNode.removeEdgePunctuation(fromStart: Boolean): String {
+    val text = wholeText
+    val punctuation = if (fromStart) text.takeWhile { it.isMarkdownPunctuation() } else text.takeLastWhile { it.isMarkdownPunctuation() }
+    text(if (fromStart) text.removePrefix(punctuation) else text.removeSuffix(punctuation))
+    return punctuation
+}
 
 private fun String.collapseLineBreaks() = replace(LINE_BREAK_WHITESPACE, " ")
 
@@ -448,6 +545,14 @@ private fun String.longestRunOf(char: Char): Int {
         longest = maxOf(longest, current)
     }
     return longest
+}
+
+/** Unwraps formatting inside formatting of the same kind, which changes nothing. */
+private fun Element.unwrapNestedFormatting() {
+    for (element in getAllElements()) {
+        val kind = element.formattingKind() ?: continue
+        if (element.parents().any { it.formattingKind() == kind }) element.unwrap()
+    }
 }
 
 /** Merges each run of adjacent formatting elements of the same kind and attributes into its first element. */
@@ -471,27 +576,4 @@ private fun Element.formattingKind(): String? = when (normalName()) {
     "code" -> "code"
     "span" -> if (hasAttr("data-mx-spoiler")) "spoiler" else null
     else -> null
-}
-
-/** What HTML shows: its text, links, code and images, and how many formatting elements of each kind it has. */
-private data class RenderedFacts(
-    val text: String,
-    val links: List<String>,
-    val code: String,
-    val images: List<String>,
-    val formatting: Map<String, Int>,
-) {
-    companion object {
-        fun of(html: String): RenderedFacts {
-            val body = Jsoup.parseBodyFragment(html).body()
-            return RenderedFacts(
-                text = body.text(),
-                links = body.select("a").map { it.attr("href") },
-                code = body.select("code").joinToString("") { it.wholeText() },
-                images = body.select("img").map { it.attr("src") },
-                formatting = body.getAllElements().mapNotNull { it.formattingKind() }.filter { it != "code" }
-                    .groupingBy { it }.eachCount(),
-            )
-        }
-    }
 }
