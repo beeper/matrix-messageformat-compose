@@ -32,6 +32,7 @@ class HtmlEditRoundTripTest {
                     add(before + outer("x" + inner(text)) + after)
                     add(before + outer(inner(text) + "x") + after)
                     add(before + outer(text) + inner(text) + after)
+                    add(before + outer("x" + inner(text)) + inner(text) + after)
                 }
             }
         }

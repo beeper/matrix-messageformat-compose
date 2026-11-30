@@ -244,7 +244,8 @@ internal class HtmlToMarkdown(private val features: Set<MarkdownFeature>, privat
                 candidates.firstOrNull {
                     // A delimiter right after closing ones of the same character shares their run
                     val closed = closedBefore?.takeIf { run -> run.delimiter == it[0] }
-                    fits(it[0], closed?.precededBy ?: before, outline, after, beforeRunCloses = closed != null)
+                    val runPrecededBy = if (closed == null) before else closed.precededBy ?: return@firstOrNull false
+                    fits(it[0], runPrecededBy, outline, after, beforeRunCloses = closed != null)
                 }?.let { Triple(it, shareRuns, outline) }
             } ?: continue
             val reason = element.attr("data-mx-spoiler").replace("|", "").collapseLineBreaks().trim()
@@ -258,8 +259,9 @@ internal class HtmlToMarkdown(private val features: Set<MarkdownFeature>, privat
             appendSyntax(opening)
             append(content.slice(start, end))
             appendSyntax(delimiter)
-            // A run that already closes nested formatting isn't shared again
-            closedRun = ClosedRun(text.length, delimiter[0], outline.last { !it.isWhitespace() }).takeIf { content.text[end - 1] != delimiter[0] }
+            // A run that already closes nested formatting too can't also open more
+            val runPrecededBy = outline.last { !it.isWhitespace() }.takeIf { content.text[end - 1] != delimiter[0] }
+            closedRun = ClosedRun(text.length, delimiter[0], runPrecededBy)
             append(content.slice(end, content.text.length))
             appendText(trailingPunctuation, escaper(context))
             return
@@ -524,8 +526,11 @@ private fun fits(delimiter: Char, before: Char?, outline: String, after: Char?, 
         canClose(delimiter, last, closesBefore)
 }
 
-/** The closing [delimiter] run ending at [end] in markdown, and the character [precededBy] as markdown reads it. */
-private data class ClosedRun(val end: Int, val delimiter: Char, val precededBy: Char)
+/**
+ * The closing [delimiter] run ending at [end] in markdown, and the character [precededBy] as markdown reads it, or
+ * null if the run also closes nested formatting.
+ */
+private data class ClosedRun(val end: Int, val delimiter: Char, val precededBy: Char?)
 
 // CommonMark's rules for delimiter runs between the characters before and after them, null at a line's edges
 
