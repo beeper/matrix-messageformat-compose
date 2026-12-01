@@ -51,7 +51,7 @@ internal class HtmlToMarkdown(
         }
         fun flushParagraph() {
             if (paragraph.isEmpty()) return
-            addBlock(inline(paragraph).trimmed())
+            addBlock(inline(paragraph))
             paragraph.clear()
         }
         for (node in nodes) {
@@ -83,7 +83,7 @@ internal class HtmlToMarkdown(
     }
 
     private fun heading(element: Element): Markdown {
-        val content = inline(element.childNodes(), singleLine = true).trimmed()
+        val content = inline(element.childNodes(), singleLine = true)
         if (!has(MarkdownFeature.HEADING) || content.text.isBlank()) return content
         val level = element.normalName().removePrefix("h").toInt()
         return Markdown().apply {
@@ -96,7 +96,7 @@ internal class HtmlToMarkdown(
         val code = element.children().singleOrNull()?.takeIf { it.normalName() == "code" && element.textNodes().all(TextNode::isBlank) }
         val content = (code ?: element).wholeText().removeSuffix("\n")
         if (!has(MarkdownFeature.CODE_BLOCK)) {
-            return Markdown().apply { appendText(content, escaper()) }
+            return Markdown().apply { appendText(content) }.escaped(escaper())
         }
         val language = code?.classNames()?.firstOrNull { it.startsWith(LANGUAGE_CLASS_PREFIX) }?.removePrefix(LANGUAGE_CLASS_PREFIX)
         val fence = "`".repeat(maxOf(3, content.longestRunOf('`') + 1))
@@ -134,7 +134,7 @@ internal class HtmlToMarkdown(
                 val line = Markdown()
                 cells.forEachIndexed { index, cell ->
                     if (index > 0) line.appendSyntax(" ")
-                    line.append(inline(cell.childNodes(), singleLine = true).trimmed())
+                    line.append(inline(cell.childNodes(), singleLine = true))
                 }
                 if (result.text.isNotEmpty()) result.appendSyntax(LINE_SEPARATOR)
                 result.append(line)
@@ -148,7 +148,7 @@ internal class HtmlToMarkdown(
             result.appendSyntax("|")
             for (column in 0 until columns) {
                 result.appendSyntax(" ")
-                cells.getOrNull(column)?.let { result.append(inline(it.childNodes(), singleLine = true, tableCell = true).trimmed()) }
+                cells.getOrNull(column)?.let { result.append(inline(it.childNodes(), singleLine = true, tableCell = true)) }
                 result.appendSyntax(" |")
             }
             if (index == 0) result.appendSyntax("\n|" + " --- |".repeat(columns))
@@ -156,9 +156,15 @@ internal class HtmlToMarkdown(
         return result
     }
 
-    /** [nodes] as inline markdown. A [singleLine] has spaces in place of line breaks. */
+    /**
+     * [nodes] as the inline markdown of whole lines, without whitespace around it. A [singleLine] has spaces in place
+     * of line breaks.
+     */
     private fun inline(nodes: List<Node>, singleLine: Boolean = false, tableCell: Boolean = false): Markdown =
-        Markdown().apply { appendNodes(nodes, InlineContext(singleLine, tableCell, linkLabel = false, after = null, afterIsDelimiter = false, mustShareRun = false)) }
+        Markdown()
+            .apply { appendNodes(nodes, InlineContext(singleLine, tableCell, linkLabel = false, after = null, afterIsDelimiter = false, mustShareRun = false)) }
+            .trimmed()
+            .escaped(escaper(tableCell))
 
     /**
      * Where inline nodes are written. [after] is the character that follows them, null where a line ends, and
@@ -190,7 +196,7 @@ internal class HtmlToMarkdown(
         }
         nodes.forEachIndexed { index, node ->
             when (node) {
-                is TextNode -> appendText(node.wholeText.collapseLineBreaks(), escaper(context), next = contexts[index]!!.after)
+                is TextNode -> appendText(node.wholeText.collapseLineBreaks(), context.linkLabel)
                 is Element -> appendElement(node, contexts[index]!!)
             }
         }
@@ -266,7 +272,7 @@ internal class HtmlToMarkdown(
             val content = Markdown(preceding = delimiter[0]).apply { appendChildren(source, contentContext) }
             val start = content.text.indexOfFirst { !it.isWhitespace() }
             val end = content.text.indexOfLast { !it.isWhitespace() } + 1
-            appendText(leadingPunctuation, escaper(context))
+            appendText(leadingPunctuation, context.linkLabel)
             append(content.slice(0, start))
             appendSyntax(opening)
             append(content.slice(start, end))
@@ -275,7 +281,7 @@ internal class HtmlToMarkdown(
             val runPrecededBy = outline.last { !it.isWhitespace() }.takeIf { content.text[end - 1] != delimiter[0] }
             closedRun = ClosedRun(text.length, delimiter[0], runPrecededBy)
             append(content.slice(end, content.text.length))
-            appendText(trailingPunctuation, escaper(context), next = context.after)
+            appendText(trailingPunctuation, context.linkLabel)
             return
         }
         appendChildren(element, context)
@@ -348,7 +354,7 @@ internal class HtmlToMarkdown(
 
     private fun Markdown.appendCodeSpan(element: Element, context: InlineContext) {
         val code = codeText(element, context)
-        if (!writesCodeSpan(element, context)) return appendText(code, escaper(context), next = context.after)
+        if (!writesCodeSpan(element, context)) return appendText(code, context.linkLabel)
         val fence = "`".repeat(code.longestRunOf('`') + 1)
         val padding = if (code.startsWith('`') || code.endsWith('`')) " " else ""
         appendSyntax("$fence$padding$code$padding$fence")
@@ -396,7 +402,7 @@ internal class HtmlToMarkdown(
         val alt = element.attr("alt").takeIf(String::isNotBlank)?.collapseLineBreaks()
         val title = element.attr("title").takeIf(String::isNotBlank)?.collapseLineBreaks()
         if (!src.startsWith(MXC_SCHEME)) {
-            val markdownAlt = imageMarkdownAlt(element, context) ?: return alt?.let { appendText(it, escaper(context), next = context.after) } ?: Unit
+            val markdownAlt = imageMarkdownAlt(element, context) ?: return alt?.let { appendText(it, context.linkLabel) } ?: Unit
             return appendSyntax("![$markdownAlt](${linkDestination(src)}${title?.let(::linkTitle).orEmpty()})")
         }
         val image = InlineImageInfo(
@@ -423,10 +429,9 @@ internal class HtmlToMarkdown(
 
     private fun linkTitle(title: String) = " \"" + title.replace("\\", "\\\\").replace("\"", "\\\"") + "\""
 
-    private fun escaper(context: InlineContext? = null) = MarkdownEscaper(
+    private fun escaper(tableCell: Boolean = false) = MarkdownEscaper(
         if (flavour.stripEscapeBackslashes) features else emptySet(),
-        tableCell = context?.tableCell == true,
-        linkLabel = context?.linkLabel == true,
+        tableCell = tableCell,
         bareLinkRanges = flavour::bareLinkRanges,
     )
 
@@ -450,6 +455,7 @@ internal class HtmlToMarkdown(
 private class Markdown(private val preceding: Char? = null) {
     val text = StringBuilder()
     val entities = mutableListOf<MatrixInlineEntity>()
+    private val literals = mutableListOf<LiteralText>()
 
     val last: Char? get() = text.lastOrNull() ?: preceding
 
@@ -467,9 +473,29 @@ private class Markdown(private val preceding: Char? = null) {
         text.append(syntax)
     }
 
-    /** Appends [raw] text, escaped where it would read as markdown before [next], if that is known. */
-    fun appendText(raw: String, escaper: MarkdownEscaper, next: Char? = null) {
-        text.append(escaper.escape(raw, previous = last, next = next))
+    /** Appends [raw] plain text, which stays unescaped until this markdown is [escaped]. */
+    fun appendText(raw: String, linkLabel: Boolean = false) {
+        if (raw.isEmpty()) return
+        literals += LiteralText(text.length, text.length + raw.length, linkLabel)
+        text.append(raw)
+    }
+
+    /** This markdown, which is all of the lines it is on, with its plain text escaped where it would read as markdown. */
+    fun escaped(escaper: MarkdownEscaper): Markdown {
+        // Entities are placeholders when markdown is parsed, whatever their text
+        val parsedText = StringBuilder(text)
+        for (entity in entities) for (index in entity.start until entity.end) parsedText[index] = EntityMasking.PLACEHOLDER
+        val escapes = escaper.escapeIndices(parsedText.toString(), literals)
+        val result = Markdown(preceding)
+        var from = 0
+        for (index in escapes) {
+            result.text.append(text, from, index).append('\\')
+            from = index
+        }
+        result.text.append(text, from, text.length)
+        fun shifted(offset: Int) = offset + escapes.count { it < offset }
+        entities.mapTo(result.entities) { it.moved(shifted(it.start), shifted(it.end)) }
+        return result
     }
 
     fun appendEntity(visibleText: String, create: (start: Int, end: Int) -> MatrixInlineEntity) {
@@ -483,11 +509,14 @@ private class Markdown(private val preceding: Char? = null) {
         val offset = text.length
         text.append(other.text)
         other.entities.mapTo(entities) { it.moved(it.start + offset, it.end + offset) }
+        other.literals.mapTo(literals) { it.copy(start = it.start + offset, end = it.end + offset) }
     }
 
     fun slice(start: Int, end: Int) = Markdown().also { slice ->
         slice.text.append(text, start, end)
         entities.filter { it.start >= start && it.end <= end }.mapTo(slice.entities) { it.moved(it.start - start, it.end - start) }
+        literals.filter { it.start < end && it.end > start }
+            .mapTo(slice.literals) { it.copy(start = maxOf(it.start, start) - start, end = minOf(it.end, end) - start) }
     }
 
     /** Without leading and trailing whitespace. */

@@ -171,6 +171,19 @@ class HtmlToMarkdownTest {
     fun textBeforeOtherSyntaxStaysText() {
         assertEquals("!<a href=\"https://e.org\">x</a>", reparsedHtml("!<a href=\"https://e.org\">x</a>"))
         assertEquals("[a](https://example.org)", reparsedHtml("<u>[a]</u>(https://example.org)"))
+        assertEquals("1. x", reparsedHtml("<u>1</u>. x"))
+        assertEquals("&lt;https://x.org&gt;", reparsedHtml("<u>&lt;</u>https://x.org>"))
+        assertEquals("*a* ||b|| ~~c~~", reparsedHtml("<u>*</u>a* <u>|</u>|b|<u>|</u> <u>~</u>~c~<u>~</u>"))
+        assertEquals("https://a.org/x**b**", reparsedHtml("https://a.org/x**<u>b</u>**"))
+    }
+
+    @Test
+    fun entitiesStayInPlaceAfterEscapedText() {
+        val html = "*a* <a href=\"https://matrix.to/#/@bob:example.org\">www.bob.org</a>*b*"
+        val content = parser.fromHtml(html)
+        assertEquals("\\*a\\* www.bob.org\\*b\\*", content.text)
+        assertEquals(listOf(MatrixInlineEntity.UserMention(6, 17, "@bob:example.org")), content.entities)
+        assertEquals(html, parser.toHtml(content))
     }
 
     @Test

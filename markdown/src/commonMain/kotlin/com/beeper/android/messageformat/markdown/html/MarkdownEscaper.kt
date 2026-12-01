@@ -4,12 +4,17 @@ import com.beeper.android.messageformat.markdown.MarkdownFeature
 
 internal const val ASCII_PUNCTUATION = "!\"#$%&'()*+,-./:;<=>?@[\\]^_`{|}~"
 
-/** Escapes the characters of plain text that would otherwise be read as markdown of [features]. */
+/** Plain text at `start until end` of markdown, which may be in a [linkLabel]. */
+internal data class LiteralText(val start: Int, val end: Int, val linkLabel: Boolean)
+
+/**
+ * Finds the characters of plain text that would otherwise be read as markdown of [features]. Bare links, which
+ * [bareLinkRanges] finds, stay as they are.
+ */
 internal class MarkdownEscaper(
     private val features: Set<MarkdownFeature>,
     private val tableCell: Boolean = false,
-    private val linkLabel: Boolean = false,
-    private val bareLinkRanges: (text: String, previous: Char?) -> List<IntRange>,
+    private val bareLinkRanges: (text: String) -> List<IntRange>,
 ) {
     private fun has(feature: MarkdownFeature) = feature in features
 
@@ -18,30 +23,49 @@ internal class MarkdownEscaper(
     private val links = has(MarkdownFeature.INLINE_LINK) || has(MarkdownFeature.IMAGE)
 
     /**
-     * [text] escaped where it follows [previous], or starts a line if that is null, and precedes [next], if that is
-     * known. Bare links stay as they are, since markdown reads them literally.
+     * The indices of [text] that need a backslash before them, in order, for its [literals] to stay plain text.
+     * [text] is all of the lines it is on, and [literals] are in text order.
      */
-    fun escape(text: String, previous: Char?, next: Char? = null): String {
-        if (features.isEmpty()) return text
-        val bareLinks = bareLinkRanges(text, previous)
-        val result = StringBuilder(text.length)
-        var lineStart = previous == null || previous == '\n'
-        var blockEscapeAt = -1
-        for (index in text.indices) {
-            val char = text[index]
-            if (lineStart && char != ' ') blockEscapeAt = blockSyntaxEscapeIndex(text, index)
-            val before = if (index == 0) previous else text[index - 1]
-            val inBareLink = bareLinks.any { index in it }
-            val after = if (index == text.lastIndex) next else text[index + 1]
-            result.escapedIf(index == blockEscapeAt || (!inBareLink && escapesInline(text, index, before, after)), char)
-            lineStart = char == '\n' || (lineStart && char == ' ')
+    fun escapeIndices(text: String, literals: List<LiteralText>): List<Int> {
+        if (features.isEmpty() || literals.isEmpty()) return emptyList()
+        val blockEscapes = blockSyntaxEscapeIndices(text)
+        val isLiteral = BooleanArray(text.length).also { literals.forEach { literal -> it.fill(true, literal.start, literal.end) } }
+        val inBareLink = bareLinkIndices(text, isLiteral)
+        return literals.flatMap { literal ->
+            (literal.start until literal.end).filter { index ->
+                index in blockEscapes || (!inBareLink[index] && escapesInline(text, index, literal.linkLabel))
+            }
         }
-        return result.toString()
     }
 
-    /** Where to escape the line starting at [index] so it doesn't start a block, or -1 if it doesn't. */
-    private fun blockSyntaxEscapeIndex(text: String, index: Int): Int {
-        val line = text.substring(index).substringBefore('\n')
+    /**
+     * Which plain text of [text] bare links take in. A bare link would also take in a backslash that escapes the
+     * punctuation after it, so it reaches up to the next whitespace, `<` or markdown syntax.
+     */
+    private fun bareLinkIndices(text: String, isLiteral: BooleanArray) = BooleanArray(text.length).also { inBareLink ->
+        for (link in bareLinkRanges(text)) {
+            var index = link.first
+            while (index < text.length && isLiteral[index] && (index in link || !(text[index].isWhitespace() || text[index] == '<'))) {
+                inBareLink[index++] = true
+            }
+        }
+    }
+
+    /** Where to escape the lines of [text] that would otherwise start a block. */
+    private fun blockSyntaxEscapeIndices(text: String): Set<Int> = buildSet {
+        var lineStart = 0
+        while (lineStart < text.length) {
+            val lineEnd = text.indexOf('\n', lineStart).takeIf { it >= 0 } ?: text.length
+            val contentStart = (lineStart until lineEnd).firstOrNull { text[it] != ' ' }
+            if (contentStart != null) {
+                blockSyntaxEscapeIndex(text.substring(contentStart, lineEnd))?.let { add(contentStart + it) }
+            }
+            lineStart = lineEnd + 1
+        }
+    }
+
+    /** Where to escape [line] so it doesn't start a block, or null if it doesn't. */
+    private fun blockSyntaxEscapeIndex(line: String): Int? {
         val char = line[0]
         val escapesFirst = when {
             has(MarkdownFeature.HEADING) && char == '#' -> HEADING_START.matchesAt(line, 0)
@@ -51,27 +75,30 @@ internal class MarkdownEscaper(
             has(MarkdownFeature.CODE_BLOCK) && (line.startsWith("```") || line.startsWith("~~~")) -> true
             else -> false
         }
-        if (escapesFirst) return index
+        if (escapesFirst) return 0
         // A backslash before the digits would stay literal, so the delimiter is escaped instead
         val orderedList = if (lists) ORDERED_LIST_START.matchAt(line, 0) else null
-        return orderedList?.let { index + it.groups[1]!!.range.first } ?: -1
+        return orderedList?.let { it.groups[1]!!.range.first }
     }
 
-    private fun escapesInline(text: String, index: Int, before: Char?, after: Char?): Boolean = when (text[index]) {
-        '\\' -> after == null || after == '\n' || after in ASCII_PUNCTUATION
-        // Delimiter runs between whitespace can't open or close emphasis, nor can underscores within a word
-        '*' -> emphasis && !(before.isBlank() && after.isKnownBlank())
-        '_' -> emphasis && !(before.isBlank() && after.isKnownBlank()) &&
-            !(before?.isLetterOrDigit() == true && after?.isLetterOrDigit() == true)
-        '`' -> has(MarkdownFeature.INLINE_CODE) || has(MarkdownFeature.CODE_BLOCK)
-        '~' -> has(MarkdownFeature.STRIKETHROUGH) && (before == '~' || after == '~')
-        // Spoiler delimiters may follow the end of the text
-        '|' -> tableCell || (has(MarkdownFeature.SPOILER) && (before == '|' || after == '|' || after == null))
-        '[' -> linkLabel
-        ']' -> linkLabel || (links && after == '(')
-        '!' -> has(MarkdownFeature.IMAGE) && after == '['
-        '<' -> has(MarkdownFeature.AUTOLINK) && startsAutolink(text, index)
-        else -> false
+    private fun escapesInline(text: String, index: Int, linkLabel: Boolean): Boolean {
+        val before = text.getOrNull(index - 1)
+        val after = text.getOrNull(index + 1)
+        return when (text[index]) {
+            '\\' -> after == null || after == '\n' || after in ASCII_PUNCTUATION
+            // Delimiter runs between whitespace can't open or close emphasis, nor can underscores within a word
+            '*' -> emphasis && !(before.isBlank() && after.isBlank())
+            '_' -> emphasis && !(before.isBlank() && after.isBlank()) &&
+                !(before?.isLetterOrDigit() == true && after?.isLetterOrDigit() == true)
+            '`' -> has(MarkdownFeature.INLINE_CODE) || has(MarkdownFeature.CODE_BLOCK)
+            '~' -> has(MarkdownFeature.STRIKETHROUGH) && (before == '~' || after == '~')
+            '|' -> tableCell || (has(MarkdownFeature.SPOILER) && (before == '|' || after == '|'))
+            '[' -> linkLabel
+            ']' -> linkLabel || (links && after == '(')
+            '!' -> has(MarkdownFeature.IMAGE) && after == '['
+            '<' -> has(MarkdownFeature.AUTOLINK) && startsAutolink(text, index)
+            else -> false
+        }
     }
 
     private fun startsAutolink(text: String, index: Int): Boolean {
@@ -80,15 +107,7 @@ internal class MarkdownEscaper(
         return text.substring(index + 1, end).none { it.isWhitespace() || it == '<' }
     }
 
-    private fun StringBuilder.escapedIf(escape: Boolean, char: Char): StringBuilder {
-        if (escape) append('\\')
-        return append(char)
-    }
-
     private fun Char?.isBlank() = this == null || isWhitespace()
-
-    // Markdown syntax may follow the end of the text
-    private fun Char?.isKnownBlank() = this != null && isWhitespace()
 
     private companion object {
         val HEADING_START = Regex("""#{1,6}(?:[ \t]|$)""")

@@ -38,20 +38,12 @@ internal class MatrixMarkdownFlavour(
         return MarkdownLexer(if (MarkdownFeature.SPOILER in features) PipeSplittingLexer(lexer) else lexer)
     }
 
-    /**
-     * Where [text] after [previous] has bare links, up to the next whitespace or `<`. The lexer reads a bare link as
-     * it is, and would also take in a backslash that escapes the punctuation after it.
-     */
-    fun bareLinkRanges(text: String, previous: Char?): List<IntRange> = buildList {
-        val offset = if (previous == null) 0 else 1
+    /** Where the lexer reads bare links in [text], which it takes as they are. */
+    fun bareLinkRanges(text: String): List<IntRange> = buildList {
         val lexer = createInlinesLexer()
-        lexer.start(previous?.toString().orEmpty() + text)
+        lexer.start(text)
         while (lexer.type != null) {
-            if (lexer.type == GFMTokenTypes.GFM_AUTOLINK) {
-                val start = lexer.tokenStart - offset
-                val end = (lexer.tokenEnd - offset until text.length).firstOrNull { text[it].isWhitespace() || text[it] == '<' } ?: text.length
-                if (start >= 0) add(start until end)
-            }
+            if (lexer.type == GFMTokenTypes.GFM_AUTOLINK) add(lexer.tokenStart until lexer.tokenEnd)
             lexer.advance()
         }
     }
