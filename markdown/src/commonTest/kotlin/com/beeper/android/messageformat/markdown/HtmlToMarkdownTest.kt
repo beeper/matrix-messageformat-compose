@@ -151,6 +151,20 @@ class HtmlToMarkdownTest {
     }
 
     @Test
+    fun roomMentionsBecomeEntitiesOnlyIfAllowed() {
+        val html = "hi @room, <strong>@room</strong> <code>@room</code>"
+        assertEquals(MatrixMarkdownContent("hi @room, **@room** `@room`", emptyList()), parser.fromHtml(html))
+        assertEquals(
+            MatrixMarkdownContent(
+                "hi @room, **@room** `@room`",
+                listOf(MatrixInlineEntity.RoomMention(3, 8), MatrixInlineEntity.RoomMention(12, 17)),
+            ),
+            parser.fromHtml(html, allowRoomMention = true),
+        )
+        assertEquals("x<strong>@room</strong>y", parser.toHtml(parser.fromHtml("x<strong>@room</strong>y", allowRoomMention = true)))
+    }
+
+    @Test
     fun mentionsAndImagesBecomeEntities() {
         assertRoundTrip("hi Bob [away] ping", MatrixInlineEntity.UserMention(3, 13, "@bob:example.org"))
         assertRoundTrip("**Alice**", MatrixInlineEntity.UserMention(2, 7, "@alice:example.org"))

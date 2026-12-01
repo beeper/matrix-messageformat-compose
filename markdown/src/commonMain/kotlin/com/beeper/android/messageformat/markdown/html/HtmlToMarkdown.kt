@@ -1,6 +1,7 @@
 package com.beeper.android.messageformat.markdown.html
 
 import com.beeper.android.messageformat.InlineImageInfo
+import com.beeper.android.messageformat.MENTION_ROOM
 import com.beeper.android.messageformat.MatrixPatterns
 import com.beeper.android.messageformat.MatrixToLink
 import com.beeper.android.messageformat.markdown.MarkdownFeature
@@ -16,7 +17,11 @@ import org.jsoup.nodes.TextNode
  * Formatting that [features] can't express becomes its plain text. Plain text is escaped where it would read as
  * markdown, unless [escapeText] is off because backslashes stay as typed.
  */
-internal class HtmlToMarkdown(private val features: Set<MarkdownFeature>, private val escapeText: Boolean) {
+internal class HtmlToMarkdown(
+    private val features: Set<MarkdownFeature>,
+    private val escapeText: Boolean,
+    private val allowRoomMention: Boolean,
+) {
 
     fun convert(html: String): MatrixMarkdownContent {
         val body = Jsoup.parseBodyFragment(html).body()
@@ -179,7 +184,7 @@ internal class HtmlToMarkdown(private val features: Set<MarkdownFeature>, privat
         }
         nodes.forEachIndexed { index, node ->
             when (node) {
-                is TextNode -> appendText(node.wholeText.collapseLineBreaks(), escaper(context))
+                is TextNode -> appendPlainText(node.wholeText.collapseLineBreaks(), context)
                 is Element -> appendElement(node, contexts[index]!!)
             }
         }
@@ -295,7 +300,7 @@ internal class HtmlToMarkdown(private val features: Set<MarkdownFeature>, privat
     private fun List<Node>.outline(context: InlineContext): String = joinToString("") { it.outline(context) }
 
     private fun Node.outline(context: InlineContext): String = when (this) {
-        is TextNode -> wholeText.collapseLineBreaks()
+        is TextNode -> wholeText.collapseLineBreaks().let { if (allowRoomMention) it.replace(MENTION_ROOM, ENTITY_CHAR.toString()) else it }
         is Element -> when {
             delimitersFor(this).isNotEmpty() -> {
                 // Punctuation at the edges of nested formatting may go outside of its delimiters
@@ -319,6 +324,15 @@ internal class HtmlToMarkdown(private val features: Set<MarkdownFeature>, privat
             else -> childNodes().outline(context)
         }
         else -> ""
+    }
+
+    /** [text] escaped, with each `@room` in it as a room mention if [allowRoomMention], as the renderer shows them. */
+    private fun Markdown.appendPlainText(text: String, context: InlineContext) {
+        val parts = if (allowRoomMention) text.split(MENTION_ROOM) else listOf(text)
+        parts.forEachIndexed { index, part ->
+            if (index > 0) appendEntity(MENTION_ROOM) { start, end -> MatrixInlineEntity.RoomMention(start, end) }
+            appendText(part, escaper(context))
+        }
     }
 
     private fun codeText(element: Element, context: InlineContext) =
