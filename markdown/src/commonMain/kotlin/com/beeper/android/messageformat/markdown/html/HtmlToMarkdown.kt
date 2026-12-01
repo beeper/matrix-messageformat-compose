@@ -20,7 +20,7 @@ import org.jsoup.nodes.TextNode
 internal class HtmlToMarkdown(
     private val features: Set<MarkdownFeature>,
     private val escapeText: Boolean,
-    private val allowRoomMention: Boolean,
+    private val roomMention: String?,
 ) {
 
     fun convert(html: String): MatrixMarkdownContent {
@@ -300,7 +300,7 @@ internal class HtmlToMarkdown(
     private fun List<Node>.outline(context: InlineContext): String = joinToString("") { it.outline(context) }
 
     private fun Node.outline(context: InlineContext): String = when (this) {
-        is TextNode -> wholeText.collapseLineBreaks().let { if (allowRoomMention) it.replace(MENTION_ROOM, ENTITY_CHAR.toString()) else it }
+        is TextNode -> wholeText.collapseLineBreaks().let { if (roomMention != null) it.replace(MENTION_ROOM, ENTITY_CHAR.toString()) else it }
         is Element -> when {
             delimitersFor(this).isNotEmpty() -> {
                 // Punctuation at the edges of nested formatting may go outside of its delimiters
@@ -326,11 +326,11 @@ internal class HtmlToMarkdown(
         else -> ""
     }
 
-    /** [text] escaped, with each `@room` in it as a room mention if [allowRoomMention], as the renderer shows them. */
+    /** [text] escaped, with each `@room` in it as a room mention showing [roomMention], if that is set. */
     private fun Markdown.appendPlainText(text: String, context: InlineContext) {
-        val parts = if (allowRoomMention) text.split(MENTION_ROOM) else listOf(text)
-        parts.forEachIndexed { index, part ->
-            if (index > 0) appendEntity(MENTION_ROOM) { start, end -> MatrixInlineEntity.RoomMention(start, end) }
+        val mention = roomMention ?: return appendText(text, escaper(context))
+        text.split(MENTION_ROOM).forEachIndexed { index, part ->
+            if (index > 0) appendEntity(mention) { start, end -> MatrixInlineEntity.RoomMention(start, end) }
             appendText(part, escaper(context))
         }
     }

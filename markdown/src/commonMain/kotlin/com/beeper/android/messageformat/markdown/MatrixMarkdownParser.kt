@@ -55,11 +55,11 @@ class MatrixMarkdownParser(
 
     /**
      * [html] as composer content: markdown of the parser's features, with mentions and inline images as entities.
-     * Formatting that this markdown can't express is left out, keeping its text. With [allowRoomMention], each `@room`
-     * outside of code is a room mention, as when rendering with it.
+     * Formatting that this markdown can't express is left out, keeping its text. If [roomMention] is set, each `@room`
+     * outside of code is a room mention showing it, as when rendering with room mentions allowed.
      */
-    fun fromHtml(html: String, allowRoomMention: Boolean = false): MatrixMarkdownContent =
-        HtmlToMarkdown(flavour.features, flavour.stripEscapeBackslashes, allowRoomMention).convert(html)
+    fun fromHtml(html: String, roomMention: String? = null): MatrixMarkdownContent =
+        HtmlToMarkdown(flavour.features, flavour.stripEscapeBackslashes, roomMention).convert(html)
 
     fun toDraft(markdown: String, entities: List<MatrixInlineEntity> = emptyList()): MatrixFormattedMessageDraft =
         toDraft(MatrixMarkdownContent(markdown, entities))
