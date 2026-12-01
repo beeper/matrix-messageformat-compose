@@ -33,6 +33,9 @@ internal class EntityMasking private constructor(
     companion object {
         private val PRIVATE_USE = '\uE000'..'\uF8FF'
 
+        /** A character like those that stand for entities while markdown is parsed. */
+        val PLACEHOLDER = PRIVATE_USE.first
+
         fun mask(text: String, entities: List<MatrixInlineEntity>): EntityMasking {
             val taken = text.filter { it in PRIVATE_USE }.toSet()
             val candidates = PRIVATE_USE.asSequence().filter { it !in taken }.iterator()

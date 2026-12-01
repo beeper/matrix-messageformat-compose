@@ -5,6 +5,7 @@ import com.beeper.android.messageformat.MENTION_ROOM
 import com.beeper.android.messageformat.MatrixBodyPreFormatStyle
 import com.beeper.android.messageformat.MatrixPatterns
 import com.beeper.android.messageformat.MatrixToLink
+import com.beeper.android.messageformat.markdown.EntityMasking
 import com.beeper.android.messageformat.markdown.MarkdownFeature
 import com.beeper.android.messageformat.markdown.MatrixInlineEntity
 import com.beeper.android.messageformat.markdown.MatrixMarkdownContent
@@ -296,13 +297,13 @@ internal class HtmlToMarkdown(
     }
 
     /**
-     * The characters of [this] nodes' markdown as delimiters next to it see them. Entities are letters, and nested
-     * formatting is punctuation that differs from the enclosing delimiters.
+     * The characters of [this] nodes' markdown as delimiters next to it see them. Entities are the placeholders that
+     * stand for them, and nested formatting is punctuation that differs from the enclosing delimiters.
      */
     private fun List<Node>.outline(context: InlineContext): String = joinToString("") { it.outline(context) }
 
     private fun Node.outline(context: InlineContext): String = when (this) {
-        is TextNode -> wholeText.collapseLineBreaks().let { if (allowRoomMention) it.replace(MENTION_ROOM, ENTITY_CHAR.toString()) else it }
+        is TextNode -> wholeText.collapseLineBreaks().let { if (allowRoomMention) it.replace(MENTION_ROOM, EntityMasking.PLACEHOLDER.toString()) else it }
         is Element -> when {
             delimitersFor(this).isNotEmpty() -> {
                 // Punctuation at the edges of nested formatting may go outside of its delimiters
@@ -313,12 +314,12 @@ internal class HtmlToMarkdown(
             }
             formattingKind() == "code" -> if (writesCodeSpan(this, context)) "`" else codeText(this, context)
             normalName() == "a" -> when (linkWriting(this, context)) {
-                LinkWriting.MENTION -> ENTITY_CHAR.toString()
+                LinkWriting.MENTION -> EntityMasking.PLACEHOLDER.toString()
                 LinkWriting.MARKDOWN -> "[)"
                 LinkWriting.TEXT -> childNodes().outline(context)
             }
             normalName() == "img" -> when {
-                attr("src").startsWith(MXC_SCHEME) -> ENTITY_CHAR.toString()
+                attr("src").startsWith(MXC_SCHEME) -> EntityMasking.PLACEHOLDER.toString()
                 imageMarkdownAlt(this, context) != null -> "!)"
                 else -> attr("alt")
             }
@@ -515,11 +516,19 @@ private class Markdown(private val preceding: Char? = null) {
     }
 }
 
-/** Stands for the characters of an entity, which markdown never reads. */
-private const val ENTITY_CHAR = 'x'
+/** Punctuation as jetbrains-markdown reads it around delimiters, which leaves out symbols such as emoji. */
+private fun Char.isMarkdownPunctuation() = this in ASCII_PUNCTUATION || category in UNICODE_PUNCTUATION
 
-/** Unicode punctuation and symbols, as CommonMark reads them around delimiters. */
-private fun Char.isMarkdownPunctuation() = !isLetterOrDigit() && !isWhitespace()
+private val UNICODE_PUNCTUATION = setOf(
+    CharCategory.CONNECTOR_PUNCTUATION,
+    CharCategory.DASH_PUNCTUATION,
+    CharCategory.START_PUNCTUATION,
+    CharCategory.END_PUNCTUATION,
+    CharCategory.INITIAL_QUOTE_PUNCTUATION,
+    CharCategory.FINAL_QUOTE_PUNCTUATION,
+    CharCategory.OTHER_PUNCTUATION,
+    CharCategory.MATH_SYMBOL,
+)
 
 private fun Char?.isBlankOrPunctuation() = this == null || isWhitespace() || isMarkdownPunctuation()
 

@@ -20,7 +20,7 @@ class HtmlEditRoundTripTest {
         { "<a href=\"https://e.org/x\">$it</a>" },
         { "<span data-mx-spoiler>$it</span>" },
     )
-    private val texts = listOf("a", "(a)", "a:", ":", "a b", "*a*", "_")
+    private val texts = listOf("a", "(a)", "a:", ":", "a b", "*a*", "_", "\uD83D\uDE00")
     private val contexts = listOf("", "x", " ", "(", ".")
 
     private fun inputs(): List<String> = buildList {

@@ -2,7 +2,7 @@ package com.beeper.android.messageformat.markdown.html
 
 import com.beeper.android.messageformat.markdown.MarkdownFeature
 
-private const val ASCII_PUNCTUATION = "!\"#$%&'()*+,-./:;<=>?@[\\]^_`{|}~"
+internal const val ASCII_PUNCTUATION = "!\"#$%&'()*+,-./:;<=>?@[\\]^_`{|}~"
 
 /** Escapes the characters of plain text that would otherwise be read as markdown of [features]. */
 internal class MarkdownEscaper(

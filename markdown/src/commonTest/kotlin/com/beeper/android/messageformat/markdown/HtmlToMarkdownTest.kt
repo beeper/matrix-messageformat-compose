@@ -99,6 +99,7 @@ class HtmlToMarkdownTest {
     @Test
     fun formattingNextToPunctuationStaysWhereMarkdownCanExpressIt() {
         assertEquals("<strong>Note</strong>:Text", reparsedHtml("<strong>Note:</strong>Text"))
+        assertEquals("<strong>\uD83D\uDE00</strong>x", reparsedHtml("<strong>\uD83D\uDE00</strong>x"))
         assertEquals("x(<strong>a</strong>)y", reparsedHtml("x<em><strong>(a)</strong></em>y"))
         assertEquals("<strong>Note:</strong> Text", reparsedHtml("<strong>Note:</strong> Text"))
         assertEquals("a<em>b</em>c", reparsedHtml("a<em>b</em>c"))
