@@ -65,6 +65,14 @@ class HtmlToMarkdownTest {
     fun adjacentFormattingOfTheSameKindMerges() {
         assertEquals("<strong>ab</strong>", reparsedHtml("<strong>a</strong><b>b</b>"))
         assertEquals("<code>ab</code>", reparsedHtml("<code>a</code><code>b</code>"))
+        assertEquals("<strong>ab</strong>", reparsedHtml("<strong>a</strong><u><b>b</b></u>"))
+        assertEquals("<strong><em>a b</em></strong>", reparsedHtml("<b><i>a </i></b><b><i>b</i></b>"))
+    }
+
+    @Test
+    fun formattingAroundNestedBlocksStays() {
+        assertEquals("<strong>x</strong>", reparsedHtml("<b><p>x</p></b>"))
+        assertEquals("x( <em>a</em> )y", reparsedHtml("x<em>( a )</em>y"))
     }
 
     @Test
@@ -198,6 +206,10 @@ class HtmlToMarkdownTest {
             parser.fromHtml(html, MatrixBodyPreFormatStyle(formatRoomMention = { "@All" }), allowRoomMention = true),
         )
         assertEquals("x<strong>@room</strong>y", parser.toHtml(parser.fromHtml("x<strong>@room</strong>y", allowRoomMention = true)))
+        assertEquals(
+            MatrixMarkdownContent("@room master", listOf(MatrixInlineEntity.UserMention(0, 12, "@bob:example.org"))),
+            parser.fromHtml("<a href=\"https://matrix.to/#/@bob:example.org\">@room master</a>", allowRoomMention = true),
+        )
         // Punctuation that goes outside of the delimiters stops at the mention
         mapOf(
             "x<em>(@room)</em>y" to "x(<em>@room</em>)y",
