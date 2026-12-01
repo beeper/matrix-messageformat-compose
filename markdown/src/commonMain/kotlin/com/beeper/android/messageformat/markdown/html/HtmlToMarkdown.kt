@@ -2,6 +2,7 @@ package com.beeper.android.messageformat.markdown.html
 
 import com.beeper.android.messageformat.InlineImageInfo
 import com.beeper.android.messageformat.MENTION_ROOM
+import com.beeper.android.messageformat.MatrixBodyPreFormatStyle
 import com.beeper.android.messageformat.MatrixPatterns
 import com.beeper.android.messageformat.MatrixToLink
 import com.beeper.android.messageformat.markdown.MarkdownFeature
@@ -20,7 +21,8 @@ import org.jsoup.nodes.TextNode
 internal class HtmlToMarkdown(
     private val features: Set<MarkdownFeature>,
     private val escapeText: Boolean,
-    private val roomMention: String?,
+    private val style: MatrixBodyPreFormatStyle,
+    private val allowRoomMention: Boolean,
 ) {
 
     fun convert(html: String): MatrixMarkdownContent {
@@ -300,7 +302,7 @@ internal class HtmlToMarkdown(
     private fun List<Node>.outline(context: InlineContext): String = joinToString("") { it.outline(context) }
 
     private fun Node.outline(context: InlineContext): String = when (this) {
-        is TextNode -> wholeText.collapseLineBreaks().let { if (roomMention != null) it.replace(MENTION_ROOM, ENTITY_CHAR.toString()) else it }
+        is TextNode -> wholeText.collapseLineBreaks().let { if (allowRoomMention) it.replace(MENTION_ROOM, ENTITY_CHAR.toString()) else it }
         is Element -> when {
             delimitersFor(this).isNotEmpty() -> {
                 // Punctuation at the edges of nested formatting may go outside of its delimiters
@@ -326,11 +328,11 @@ internal class HtmlToMarkdown(
         else -> ""
     }
 
-    /** [text] escaped, with each `@room` in it as a room mention showing [roomMention], if that is set. */
+    /** [text] escaped, with each `@room` in it as a room mention if [allowRoomMention], as [style] formats them. */
     private fun Markdown.appendPlainText(text: String, context: InlineContext) {
-        val mention = roomMention ?: return appendText(text, escaper(context))
+        if (!allowRoomMention) return appendText(text, escaper(context))
         text.split(MENTION_ROOM).forEachIndexed { index, part ->
-            if (index > 0) appendEntity(mention) { start, end -> MatrixInlineEntity.RoomMention(start, end) }
+            if (index > 0) appendEntity(style.formatRoomMention()) { start, end -> MatrixInlineEntity.RoomMention(start, end) }
             appendText(part, escaper(context))
         }
     }

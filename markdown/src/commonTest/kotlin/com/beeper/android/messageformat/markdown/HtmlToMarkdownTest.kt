@@ -1,6 +1,7 @@
 package com.beeper.android.messageformat.markdown
 
 import com.beeper.android.messageformat.InlineImageInfo
+import com.beeper.android.messageformat.MatrixBodyPreFormatStyle
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
@@ -159,9 +160,9 @@ class HtmlToMarkdownTest {
                 "hi @All, **@All** `@room`",
                 listOf(MatrixInlineEntity.RoomMention(3, 7), MatrixInlineEntity.RoomMention(11, 15)),
             ),
-            parser.fromHtml(html, roomMention = "@All"),
+            parser.fromHtml(html, MatrixBodyPreFormatStyle(formatRoomMention = { "@All" }), allowRoomMention = true),
         )
-        assertEquals("x<strong>@room</strong>y", parser.toHtml(parser.fromHtml("x<strong>@room</strong>y", roomMention = "@room")))
+        assertEquals("x<strong>@room</strong>y", parser.toHtml(parser.fromHtml("x<strong>@room</strong>y", allowRoomMention = true)))
     }
 
     @Test
