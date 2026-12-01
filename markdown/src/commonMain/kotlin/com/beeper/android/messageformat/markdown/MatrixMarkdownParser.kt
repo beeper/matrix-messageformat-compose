@@ -54,9 +54,11 @@ class MatrixMarkdownParser(
     }
 
     /**
-     * [html] as composer content: markdown of the parser's features, with mentions and inline images as entities.
-     * Formatting that this markdown can't express is left out, keeping its text. With [allowRoomMention], each `@room`
-     * outside of code is a room mention as [style] formats it, like when rendering.
+     * Converts [html] into composer content: markdown using this parser's features, with user mentions and inline
+     * images as entities. Formatting the markdown can't express is dropped, but its text is kept.
+     *
+     * If [allowRoomMention] is true, each `@room` outside of code becomes a room mention entity, showing the text of
+     * [style]'s `formatRoomMention`, the same as [com.beeper.android.messageformat.MatrixHtmlParser.parseHtml] does.
      */
     fun fromHtml(
         html: String,
