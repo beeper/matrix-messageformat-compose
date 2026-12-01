@@ -164,6 +164,17 @@ class HtmlToMarkdownTest {
             parser.fromHtml(html, MatrixBodyPreFormatStyle(formatRoomMention = { "@All" }), allowRoomMention = true),
         )
         assertEquals("x<strong>@room</strong>y", parser.toHtml(parser.fromHtml("x<strong>@room</strong>y", allowRoomMention = true)))
+        // Punctuation that goes outside of the delimiters stops at the mention
+        mapOf(
+            "x<em>(@room)</em>y" to "x(<em>@room</em>)y",
+            "x<strong>@room!</strong>y" to "x<strong>@room</strong>!y",
+            "x<span data-mx-spoiler>(@room)</span>y" to "x(<span data-mx-spoiler>@room</span>)y",
+        ).forEach { (html, reparsed) ->
+            val content = parser.fromHtml(html, allowRoomMention = true)
+            val mention = content.entities.single() as MatrixInlineEntity.RoomMention
+            assertEquals("@room", content.text.substring(mention.start, mention.end))
+            assertEquals(reparsed, parser.toHtml(content))
+        }
     }
 
     @Test

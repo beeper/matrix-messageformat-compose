@@ -31,6 +31,7 @@ internal class HtmlToMarkdown(
         body.select("mx-reply").remove()
         body.unwrapNestedFormatting()
         body.mergeAdjacentFormatting()
+        if (allowRoomMention) body.markRoomMentions()
         val markdown = blocks(body.childNodes(), BLOCK_SEPARATOR)
         return markdown.toContent()
     }
@@ -187,7 +188,7 @@ internal class HtmlToMarkdown(
         }
         nodes.forEachIndexed { index, node ->
             when (node) {
-                is TextNode -> appendPlainText(node.wholeText.collapseLineBreaks(), context)
+                is TextNode -> appendText(node.wholeText.collapseLineBreaks(), escaper(context))
                 is Element -> appendElement(node, contexts[index]!!)
             }
         }
@@ -201,6 +202,7 @@ internal class HtmlToMarkdown(
             null -> when (element.normalName()) {
                 "a" -> appendLink(element, context)
                 "img" -> appendImage(element, context)
+                ROOM_MENTION_TAG -> appendEntity(style.formatRoomMention()) { start, end -> MatrixInlineEntity.RoomMention(start, end) }
                 "br" -> appendSyntax(if (context.singleLine) " " else LINE_SEPARATOR)
                 // Blocks nested in inline content, which only foreign HTML has
                 in BLOCK_TAGS -> {
@@ -303,7 +305,7 @@ internal class HtmlToMarkdown(
     private fun List<Node>.outline(context: InlineContext): String = joinToString("") { it.outline(context) }
 
     private fun Node.outline(context: InlineContext): String = when (this) {
-        is TextNode -> wholeText.collapseLineBreaks().let { if (allowRoomMention) it.replace(MENTION_ROOM, EntityMasking.PLACEHOLDER.toString()) else it }
+        is TextNode -> wholeText.collapseLineBreaks()
         is Element -> when {
             delimitersFor(this).isNotEmpty() -> {
                 // Punctuation at the edges of nested formatting may go outside of its delimiters
@@ -323,19 +325,11 @@ internal class HtmlToMarkdown(
                 imageMarkdownAlt(this, context) != null -> "!)"
                 else -> attr("alt")
             }
+            normalName() == ROOM_MENTION_TAG -> EntityMasking.PLACEHOLDER.toString()
             normalName() == "br" || normalName() in BLOCK_TAGS -> " "
             else -> childNodes().outline(context)
         }
         else -> ""
-    }
-
-    /** [text] escaped, with each `@room` in it as a room mention if [allowRoomMention], as [style] formats them. */
-    private fun Markdown.appendPlainText(text: String, context: InlineContext) {
-        if (!allowRoomMention) return appendText(text, escaper(context))
-        text.split(MENTION_ROOM).forEachIndexed { index, part ->
-            if (index > 0) appendEntity(style.formatRoomMention()) { start, end -> MatrixInlineEntity.RoomMention(start, end) }
-            appendText(part, escaper(context))
-        }
     }
 
     private fun codeText(element: Element, context: InlineContext) =
@@ -594,6 +588,22 @@ private fun String.longestRunOf(char: Char): Int {
         longest = maxOf(longest, current)
     }
     return longest
+}
+
+/** Stands for a room mention in the HTML being converted. */
+private const val ROOM_MENTION_TAG = "mx-room-mention"
+
+/** Puts each `@room` outside of code into its own element, which is a room mention like when rendering. */
+private fun Element.markRoomMentions() {
+    for (text in getAllElements().filter { it.closest("code, pre") == null }.flatMap { it.textNodes() }) {
+        val parts = text.wholeText.split(MENTION_ROOM)
+        if (parts.size == 1) continue
+        parts.forEachIndexed { index, part ->
+            if (index > 0) text.before(Element(ROOM_MENTION_TAG))
+            if (part.isNotEmpty()) text.before(TextNode(part))
+        }
+        text.remove()
+    }
 }
 
 /** Unwraps formatting inside formatting of the same kind, which changes nothing. */
