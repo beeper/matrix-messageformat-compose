@@ -2,14 +2,12 @@ package com.beeper.android.messageformat.markdown.html
 
 import com.beeper.android.messageformat.markdown.MarkdownFeature
 
-internal const val ASCII_PUNCTUATION = "!\"#$%&'()*+,-./:;<=>?@[\\]^_`{|}~"
-
 /** Plain text at `start until end` of markdown, which may be in a [linkLabel]. */
 internal data class LiteralText(val start: Int, val end: Int, val linkLabel: Boolean)
 
 /**
- * Finds the characters of plain text that would otherwise be read as markdown of [features]. Bare links, which
- * [bareLinkRanges] finds, stay as they are.
+ * Finds the characters of plain text that would otherwise be read as markdown of [features]. Bare links are where
+ * [bareLinkRanges] says the lexer reads them in a text. Nothing in them is read as markdown, so they stay as they are.
  */
 internal class MarkdownEscaper(
     private val features: Set<MarkdownFeature>,
@@ -29,25 +27,32 @@ internal class MarkdownEscaper(
     fun escapeIndices(text: String, literals: List<LiteralText>): List<Int> {
         if (features.isEmpty() || literals.isEmpty()) return emptyList()
         val blockEscapes = blockSyntaxEscapeIndices(text)
-        val isLiteral = BooleanArray(text.length).also { literals.forEach { literal -> it.fill(true, literal.start, literal.end) } }
-        val inBareLink = bareLinkIndices(text, isLiteral)
-        return literals.flatMap { literal ->
+        val bareLinks = bareLinkRanges(text)
+        val inBareLink = BooleanArray(text.length).also { bareLinks.forEach { link -> it.fill(true, link.first, link.last + 1) } }
+        val escapes = literals.flatMap { literal ->
             (literal.start until literal.end).filter { index ->
-                index in blockEscapes || (!inBareLink[index] && escapesInline(text, index, literal.linkLabel))
+                index in blockEscapes || splitsTableCell(text[index]) || (!inBareLink[index] && escapesInline(text, index, literal.linkLabel))
             }
         }
+        return if (bareLinks.isEmpty()) escapes else withoutEscapesBareLinksEndWith(text, escapes)
     }
 
+    // Table cells are split before bare links are read
+    private fun splitsTableCell(char: Char) = tableCell && char == '|'
+
     /**
-     * Which plain text of [text] bare links take in. A bare link would also take in a backslash that escapes the
-     * punctuation after it, so it reaches up to the next whitespace, `<` or markdown syntax.
+     * [escapes] of [text] without those whose backslash a bare link would end with. That backslash shows as it is,
+     * and doesn't escape the punctuation after the link.
      */
-    private fun bareLinkIndices(text: String, isLiteral: BooleanArray) = BooleanArray(text.length).also { inBareLink ->
-        for (link in bareLinkRanges(text)) {
-            var index = link.first
-            while (index < text.length && isLiteral[index] && (index in link || !(text[index].isWhitespace() || text[index] == '<'))) {
-                inBareLink[index++] = true
-            }
+    private fun withoutEscapesBareLinksEndWith(text: String, escapes: List<Int>): List<Int> {
+        var kept = escapes
+        while (true) {
+            val escaped = StringBuilder(text)
+            kept.asReversed().forEach { escaped.insert(it, '\\') }
+            val linkEnds = bareLinkRanges(escaped.toString()).map { it.last }.toSet()
+            val shown = kept.filterIndexed { count, index -> index + count in linkEnds && !splitsTableCell(text[index]) }
+            if (shown.isEmpty()) return kept
+            kept = kept - shown.toSet()
         }
     }
 
@@ -92,9 +97,10 @@ internal class MarkdownEscaper(
                 !(before?.isLetterOrDigit() == true && after?.isLetterOrDigit() == true)
             '`' -> has(MarkdownFeature.INLINE_CODE) || has(MarkdownFeature.CODE_BLOCK)
             '~' -> has(MarkdownFeature.STRIKETHROUGH) && (before == '~' || after == '~')
-            '|' -> tableCell || (has(MarkdownFeature.SPOILER) && (before == '|' || after == '|'))
-            '[' -> linkLabel
-            ']' -> linkLabel || (links && after == '(')
+            '|' -> has(MarkdownFeature.SPOILER) && (before == '|' || after == '|')
+            // A bare link before the closing bracket would take in its backslash, so the opening one is escaped
+            '[' -> linkLabel || (links && text.indexOf("](", index) >= 0)
+            ']' -> linkLabel
             '!' -> has(MarkdownFeature.IMAGE) && after == '['
             '<' -> has(MarkdownFeature.AUTOLINK) && startsAutolink(text, index)
             else -> false

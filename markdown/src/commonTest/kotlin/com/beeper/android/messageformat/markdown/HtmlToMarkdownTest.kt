@@ -26,7 +26,7 @@ class HtmlToMarkdownTest {
         assertRoundTrip("**Note:** 2\\*3\\*4 = 24")
         assertRoundTrip("snake_case and \\_\\_init\\_\\_ and a \\`tick\\`")
         assertRoundTrip("\\~\\~not struck\\~\\~ and \\|\\|not hidden\\|\\|")
-        assertRoundTrip("[not a link\\](https://example.org) and \\<https://example.org>")
+        assertRoundTrip("\\[not a link](https://example.org) and \\<https://example.org>")
         assertRoundTrip("a backslash \\\\\\* before a star, C:\\Users stays")
     }
 
@@ -173,6 +173,14 @@ class HtmlToMarkdownTest {
         assertEquals("https://example.org/__init__", markdown("<a href=\"https://example.org/__init__\">https://example.org/__init__</a>"))
         assertEquals("see <strong>https://example.org/__init__</strong> now", reparsedHtml("see <strong>https://example.org/__init__</strong> now"))
         assertEquals("_a https://example.org/_", reparsedHtml("_a https://example.org/_"))
+    }
+
+    @Test
+    fun textAndFormattingNextToBareLinksStay() {
+        val table = "<table><thead><tr><th>https://x.org/a|b</th><th>c</th></tr></thead></table>"
+        assertEquals(table, reparsedHtml(table))
+        assertEquals("[see https://x.org/a](https://y.org)", reparsedHtml("[see https://x.org/a](https://y.org)"))
+        assertEquals("<strong>https://a.org/x</strong>*", reparsedHtml("<strong>https://a.org/x</strong>*"))
     }
 
     @Test
