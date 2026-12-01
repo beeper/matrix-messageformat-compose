@@ -9,6 +9,7 @@ internal class MarkdownEscaper(
     private val features: Set<MarkdownFeature>,
     private val tableCell: Boolean = false,
     private val linkLabel: Boolean = false,
+    private val bareLinkRanges: (text: String, previous: Char?) -> List<IntRange>,
 ) {
     private fun has(feature: MarkdownFeature) = feature in features
 
@@ -16,9 +17,13 @@ internal class MarkdownEscaper(
     private val lists = has(MarkdownFeature.UNORDERED_LIST) || has(MarkdownFeature.ORDERED_LIST)
     private val links = has(MarkdownFeature.INLINE_LINK) || has(MarkdownFeature.IMAGE)
 
-    /** [text] escaped where it follows [previous], or starts a line if that is null. */
-    fun escape(text: String, previous: Char?): String {
+    /**
+     * [text] escaped where it follows [previous], or starts a line if that is null, and precedes [next], if that is
+     * known. Bare links stay as they are, since markdown reads them literally.
+     */
+    fun escape(text: String, previous: Char?, next: Char? = null): String {
         if (features.isEmpty()) return text
+        val bareLinks = bareLinkRanges(text, previous)
         val result = StringBuilder(text.length)
         var lineStart = previous == null || previous == '\n'
         var blockEscapeAt = -1
@@ -26,7 +31,9 @@ internal class MarkdownEscaper(
             val char = text[index]
             if (lineStart && char != ' ') blockEscapeAt = blockSyntaxEscapeIndex(text, index)
             val before = if (index == 0) previous else text[index - 1]
-            result.escapedIf(index == blockEscapeAt || escapesInline(text, index, before, text.getOrNull(index + 1)), char)
+            val inBareLink = bareLinks.any { index in it }
+            val after = if (index == text.lastIndex) next else text[index + 1]
+            result.escapedIf(index == blockEscapeAt || (!inBareLink && escapesInline(text, index, before, after)), char)
             lineStart = char == '\n' || (lineStart && char == ' ')
         }
         return result.toString()
@@ -62,6 +69,7 @@ internal class MarkdownEscaper(
         '|' -> tableCell || (has(MarkdownFeature.SPOILER) && (before == '|' || after == '|' || after == null))
         '[' -> linkLabel
         ']' -> linkLabel || (links && after == '(')
+        '!' -> has(MarkdownFeature.IMAGE) && after == '['
         '<' -> has(MarkdownFeature.AUTOLINK) && startsAutolink(text, index)
         else -> false
     }

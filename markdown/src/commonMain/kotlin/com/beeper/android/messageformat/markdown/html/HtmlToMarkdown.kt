@@ -9,6 +9,7 @@ import com.beeper.android.messageformat.markdown.EntityMasking
 import com.beeper.android.messageformat.markdown.MarkdownFeature
 import com.beeper.android.messageformat.markdown.MatrixInlineEntity
 import com.beeper.android.messageformat.markdown.MatrixMarkdownContent
+import com.beeper.android.messageformat.markdown.MatrixMarkdownFlavour
 import org.jsoup.Jsoup
 import org.jsoup.nodes.Element
 import org.jsoup.nodes.Node
@@ -20,11 +21,12 @@ import org.jsoup.nodes.TextNode
  * markdown, unless [escapeText] is off because backslashes stay as typed.
  */
 internal class HtmlToMarkdown(
-    private val features: Set<MarkdownFeature>,
-    private val escapeText: Boolean,
+    private val flavour: MatrixMarkdownFlavour,
     private val style: MatrixBodyPreFormatStyle,
     private val allowRoomMention: Boolean,
 ) {
+
+    private val features = flavour.features
 
     fun convert(html: String): MatrixMarkdownContent {
         val body = Jsoup.parseBodyFragment(html).body()
@@ -188,7 +190,7 @@ internal class HtmlToMarkdown(
         }
         nodes.forEachIndexed { index, node ->
             when (node) {
-                is TextNode -> appendText(node.wholeText.collapseLineBreaks(), escaper(context))
+                is TextNode -> appendText(node.wholeText.collapseLineBreaks(), escaper(context), next = contexts[index]!!.after)
                 is Element -> appendElement(node, contexts[index]!!)
             }
         }
@@ -273,7 +275,7 @@ internal class HtmlToMarkdown(
             val runPrecededBy = outline.last { !it.isWhitespace() }.takeIf { content.text[end - 1] != delimiter[0] }
             closedRun = ClosedRun(text.length, delimiter[0], runPrecededBy)
             append(content.slice(end, content.text.length))
-            appendText(trailingPunctuation, escaper(context))
+            appendText(trailingPunctuation, escaper(context), next = context.after)
             return
         }
         appendChildren(element, context)
@@ -308,8 +310,11 @@ internal class HtmlToMarkdown(
         is TextNode -> wholeText.collapseLineBreaks()
         is Element -> when {
             delimitersFor(this).isNotEmpty() -> {
+                val content = childNodes().outline(context)
+                val inner = content.trim()
+                // Blank formatting is written without delimiters
+                if (inner.isEmpty()) return content
                 // Punctuation at the edges of nested formatting may go outside of its delimiters
-                val inner = childNodes().outline(context).trim()
                 val leading = inner.takeWhile { it.isMarkdownPunctuation() }
                 val trailing = inner.takeLastWhile { it.isMarkdownPunctuation() }
                 "$leading$NESTED_DELIMITER$inner$NESTED_DELIMITER$trailing"
@@ -343,7 +348,7 @@ internal class HtmlToMarkdown(
 
     private fun Markdown.appendCodeSpan(element: Element, context: InlineContext) {
         val code = codeText(element, context)
-        if (!writesCodeSpan(element, context)) return appendText(code, escaper(context))
+        if (!writesCodeSpan(element, context)) return appendText(code, escaper(context), next = context.after)
         val fence = "`".repeat(code.longestRunOf('`') + 1)
         val padding = if (code.startsWith('`') || code.endsWith('`')) " " else ""
         appendSyntax("$fence$padding$code$padding$fence")
@@ -391,7 +396,7 @@ internal class HtmlToMarkdown(
         val alt = element.attr("alt").takeIf(String::isNotBlank)?.collapseLineBreaks()
         val title = element.attr("title").takeIf(String::isNotBlank)?.collapseLineBreaks()
         if (!src.startsWith(MXC_SCHEME)) {
-            val markdownAlt = imageMarkdownAlt(element, context) ?: return alt?.let { appendText(it, escaper(context)) } ?: Unit
+            val markdownAlt = imageMarkdownAlt(element, context) ?: return alt?.let { appendText(it, escaper(context), next = context.after) } ?: Unit
             return appendSyntax("![$markdownAlt](${linkDestination(src)}${title?.let(::linkTitle).orEmpty()})")
         }
         val image = InlineImageInfo(
@@ -419,9 +424,10 @@ internal class HtmlToMarkdown(
     private fun linkTitle(title: String) = " \"" + title.replace("\\", "\\\\").replace("\"", "\\\"") + "\""
 
     private fun escaper(context: InlineContext? = null) = MarkdownEscaper(
-        if (escapeText) features else emptySet(),
+        if (flavour.stripEscapeBackslashes) features else emptySet(),
         tableCell = context?.tableCell == true,
         linkLabel = context?.linkLabel == true,
+        bareLinkRanges = flavour::bareLinkRanges,
     )
 
     private companion object {
@@ -461,8 +467,9 @@ private class Markdown(private val preceding: Char? = null) {
         text.append(syntax)
     }
 
-    fun appendText(raw: String, escaper: MarkdownEscaper) {
-        text.append(escaper.escape(raw, previous = last))
+    /** Appends [raw] text, escaped where it would read as markdown before [next], if that is known. */
+    fun appendText(raw: String, escaper: MarkdownEscaper, next: Char? = null) {
+        text.append(escaper.escape(raw, previous = last, next = next))
     }
 
     fun appendEntity(visibleText: String, create: (start: Int, end: Int) -> MatrixInlineEntity) {

@@ -65,7 +65,7 @@ class MatrixMarkdownParser(
         style: MatrixBodyPreFormatStyle = MatrixBodyPreFormatStyle(),
         allowRoomMention: Boolean = false,
     ): MatrixMarkdownContent =
-        HtmlToMarkdown(flavour.features, flavour.stripEscapeBackslashes, style, allowRoomMention).convert(html)
+        HtmlToMarkdown(flavour, style, allowRoomMention).convert(html)
 
     fun toDraft(markdown: String, entities: List<MatrixInlineEntity> = emptyList()): MatrixFormattedMessageDraft =
         toDraft(MatrixMarkdownContent(markdown, entities))

@@ -153,6 +153,27 @@ class HtmlToMarkdownTest {
     }
 
     @Test
+    fun emptyFormattingIsLeftOut() {
+        assertEquals("", markdown("<strong><em></em></strong>"))
+        assertEquals("", markdown("<del><span data-mx-spoiler></span></del>"))
+        assertEquals("a<br>b", reparsedHtml("a<strong><em><br></em></strong>b"))
+    }
+
+    @Test
+    fun bareLinksStayUnescaped() {
+        assertRoundTrip("https://example.org/__init__ and www.example.org/a_b_ and https://example.org/*a*")
+        assertEquals("https://example.org/__init__", markdown("<a href=\"https://example.org/__init__\">https://example.org/__init__</a>"))
+        assertEquals("see <strong>https://example.org/__init__</strong> now", reparsedHtml("see <strong>https://example.org/__init__</strong> now"))
+        assertEquals("_a https://example.org/_", reparsedHtml("_a https://example.org/_"))
+    }
+
+    @Test
+    fun textBeforeOtherSyntaxStaysText() {
+        assertEquals("!<a href=\"https://e.org\">x</a>", reparsedHtml("!<a href=\"https://e.org\">x</a>"))
+        assertEquals("[a](https://example.org)", reparsedHtml("<u>[a]</u>(https://example.org)"))
+    }
+
+    @Test
     fun roomMentionsBecomeEntitiesOnlyIfAllowed() {
         val html = "hi @room, <strong>@room</strong> <code>@room</code>"
         assertEquals(MatrixMarkdownContent("hi @room, **@room** `@room`", emptyList()), parser.fromHtml(html))

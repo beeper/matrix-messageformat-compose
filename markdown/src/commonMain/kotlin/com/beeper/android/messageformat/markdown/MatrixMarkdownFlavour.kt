@@ -7,6 +7,7 @@ import org.intellij.markdown.IElementType
 import org.intellij.markdown.MarkdownTokenTypes
 import org.intellij.markdown.flavours.MarkdownFlavourDescriptor
 import org.intellij.markdown.flavours.gfm.StrikeThroughDelimiterParser
+import org.intellij.markdown.flavours.gfm.GFMTokenTypes
 import org.intellij.markdown.flavours.gfm.lexer._GFMLexer
 import org.intellij.markdown.html.GeneratingProvider
 import org.intellij.markdown.html.URI
@@ -35,6 +36,24 @@ internal class MatrixMarkdownFlavour(
     override fun createInlinesLexer(): MarkdownLexer {
         val lexer: GeneratedLexer = _GFMLexer()
         return MarkdownLexer(if (MarkdownFeature.SPOILER in features) PipeSplittingLexer(lexer) else lexer)
+    }
+
+    /**
+     * Where [text] after [previous] has bare links, up to the next whitespace or `<`. The lexer reads a bare link as
+     * it is, and would also take in a backslash that escapes the punctuation after it.
+     */
+    fun bareLinkRanges(text: String, previous: Char?): List<IntRange> = buildList {
+        val offset = if (previous == null) 0 else 1
+        val lexer = createInlinesLexer()
+        lexer.start(previous?.toString().orEmpty() + text)
+        while (lexer.type != null) {
+            if (lexer.type == GFMTokenTypes.GFM_AUTOLINK) {
+                val start = lexer.tokenStart - offset
+                val end = (lexer.tokenEnd - offset until text.length).firstOrNull { text[it].isWhitespace() || text[it] == '<' } ?: text.length
+                if (start >= 0) add(start until end)
+            }
+            lexer.advance()
+        }
     }
 
     override val sequentialParserManager: SequentialParserManager = object : SequentialParserManager() {
