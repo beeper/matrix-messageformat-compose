@@ -650,16 +650,7 @@ class MatrixHtmlParser(
                     // Not a valid inline image
                     appendNodes(el.childNodes(), ctx, resultMeta)
                 } else {
-                    val title = el.attr("title").takeIf(String::isNotBlank)
-                    val alt = el.attr("alt").takeIf(String::isNotBlank)
-                    val inlineImageInfo = InlineImageInfo(
-                        uri = uri,
-                        isEmote = el.hasAttr("data-mx-emoticon"),
-                        width = el.getIntAttrOrNull("width"),
-                        height = el.getIntAttrOrNull("height"),
-                        title = title,
-                        alt = alt,
-                    )
+                    val inlineImageInfo = InlineImageInfo.fromElement(el)
                     val id = inlineImageInfo.id
                     val start = length
                     // Actual inline content

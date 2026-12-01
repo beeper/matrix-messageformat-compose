@@ -65,7 +65,7 @@ internal class InlineReader(
     private fun element(element: Element, scope: Scope): List<Inline> = when (element.normalName()) {
         "b", "strong" -> formatted(Formatting.STRONG, element, scope)
         "i", "em" -> formatted(Formatting.EMPHASIS, element, scope)
-        "s", "del", "strike" -> formatted(Formatting.STRIKETHROUGH, element, scope)
+        "s", "del" -> formatted(Formatting.STRIKETHROUGH, element, scope)
         "span" -> if (element.hasAttr(SPOILER_ATTRIBUTE)) formatted(Formatting.SPOILER, element, scope) else children(element, scope)
         "code" -> code(element, scope)
         "a" -> link(element, scope)
@@ -111,16 +111,9 @@ internal class InlineReader(
         val src = element.attr("src")
         val alt = element.attr("alt").takeIf(String::isNotBlank)?.collapseLineBreaks()
         val title = element.attr("title").takeIf(String::isNotBlank)?.collapseLineBreaks()
-        if (src.startsWith(MXC_SCHEME)) {
-            val image = InlineImageInfo(
-                uri = src,
-                isEmote = element.hasAttr("data-mx-emoticon"),
-                width = element.attr("width").toIntOrNull(),
-                height = element.attr("height").toIntOrNull(),
-                title = title,
-                alt = alt,
-            )
-            val visibleText = image.emoteFallbackText ?: alt ?: title ?: src
+        if (style.isValidInlineImageUri(src)) {
+            val image = InlineImageInfo.fromElement(element)
+            val visibleText = image.emoteFallbackText?.collapseLineBreaks() ?: alt ?: title ?: src
             return entity(visibleText) { start, end -> MatrixInlineEntity.InlineImage(start, end, image) }
         }
         // Image alt texts are sent as typed, so brackets in them can't be escaped
@@ -143,7 +136,6 @@ internal class InlineReader(
     private fun linkTitle(title: String) = " \"" + title.replace("\\", "\\\\").replace("\"", "\\\"") + "\""
 
     private companion object {
-        const val MXC_SCHEME = "mxc://"
         const val SPOILER_ATTRIBUTE = "data-mx-spoiler"
     }
 }
