@@ -18,6 +18,7 @@ import org.intellij.markdown.parser.sequentialparsers.DelimiterParser
 import org.intellij.markdown.parser.sequentialparsers.EmphasisLikeParser
 import org.intellij.markdown.parser.sequentialparsers.SequentialParser
 import org.intellij.markdown.parser.sequentialparsers.SequentialParserManager
+import org.intellij.markdown.parser.sequentialparsers.TokensCache
 import org.intellij.markdown.parser.sequentialparsers.impl.AutolinkParser
 import org.intellij.markdown.parser.sequentialparsers.impl.BacktickParser
 import org.intellij.markdown.parser.sequentialparsers.impl.EmphStrongDelimiterParser
@@ -52,10 +53,28 @@ internal class MatrixMarkdownFlavour(
                 if (MarkdownFeature.STRIKETHROUGH in features) add(StrikeThroughDelimiterParser())
                 if (MarkdownFeature.SPOILER in features) add(SpoilerDelimiterParser())
             }
-            if (delimiterParsers.isNotEmpty()) add(EmphasisLikeParser(*delimiterParsers.toTypedArray()))
+            if (delimiterParsers.isNotEmpty()) add(DepthLimitedParser(EmphasisLikeParser(*delimiterParsers.toTypedArray())))
         }
     }
 
     override fun createHtmlGeneratingProviders(linkMap: LinkMap, baseURI: URI?): Map<IElementType, GeneratingProvider> =
         MatrixHtmlProviders.create(features, stripEscapeBackslashes)
+}
+
+/** Drops the nodes of [parser] nested deeper than [MAX_NESTING_DEPTH], so their delimiters stay text. */
+private class DepthLimitedParser(private val parser: SequentialParser) : SequentialParser {
+
+    override fun parse(tokens: TokensCache, rangesToGlue: List<IntRange>): SequentialParser.ParsingResult {
+        val result = parser.parse(tokens, rangesToGlue)
+        val enclosing = ArrayList<IntRange>()
+        val kept = result.parsedNodes
+            .sortedWith(compareBy<SequentialParser.Node> { it.range.first }.thenByDescending { it.range.last })
+            .filterTo(HashSet()) { node ->
+                while (enclosing.isNotEmpty() && enclosing.last().last < node.range.first) enclosing.removeAt(enclosing.lastIndex)
+                (enclosing.size < MAX_NESTING_DEPTH).also { if (it) enclosing += node.range }
+            }
+        val limited = SequentialParser.ParsingResultBuilder().withNodes(result.parsedNodes.filter { it in kept })
+        result.rangesToProcessFurther.forEach { limited.withFurtherProcessing(it) }
+        return limited
+    }
 }
