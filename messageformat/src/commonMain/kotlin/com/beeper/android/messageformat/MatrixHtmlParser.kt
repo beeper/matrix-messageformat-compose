@@ -30,6 +30,8 @@ internal const val MAX_TABLE_COLUMNS = 20
 internal const val MAX_TABLE_SLOTS = 1000
 // Tables nested deeper render their content as plain text
 internal const val MAX_TABLE_NESTING = 2
+// Elements nested deeper render their content as plain text, which also bounds how deeply annotations nest
+internal const val MAX_ELEMENT_DEPTH = 100
 
 const val MENTION_ROOM = "@room"
 
@@ -57,6 +59,7 @@ class MatrixHtmlParser(
         val indentedBlockDepth: Int = 0,
         val currentAnnotationTags: List<String> = emptyList(),
         val tableDepth: Int = 0,
+        val elementDepth: Int = 0,
     ) {
         val shouldIgnoreWhitespace: Boolean
             get() = !preFormattedText && (unorderedListScope != null || orderedListScope != null)
@@ -166,7 +169,12 @@ class MatrixHtmlParser(
     ): PreviousRenderedInfo? {
         return when (node) {
             is TextNode -> appendText(node, lookahead, previousRenderedInfo, ctx, resultMeta)
-            is Element -> appendElement(node, lookahead, previousRenderedInfo, ctx, resultMeta)
+            is Element -> if (ctx.elementDepth >= MAX_ELEMENT_DEPTH) {
+                appendTextContent(if (ctx.preFormattedText) node.wholeText() else node.text(), ctx, resultMeta)
+                PreviousRenderedInfo()
+            } else {
+                appendElement(node, lookahead, previousRenderedInfo, ctx.copy(elementDepth = ctx.elementDepth + 1), resultMeta)
+            }
             else -> null
         }
     }
@@ -281,11 +289,13 @@ class MatrixHtmlParser(
         nodes: List<Node>,
         style: MatrixBodyPreFormatStyle,
         allowRoomMention: Boolean,
-        tableDepth: Int = 0,
+        tableDepth: Int,
+        elementDepth: Int,
     ): MatrixBodyParseResult {
         val resultMeta = RenderResultMeta()
         val annotatedString = buildAnnotatedString {
-            appendNodes(nodes, RenderContext(style, allowRoomMention, tableDepth = tableDepth), resultMeta)
+            val ctx = RenderContext(style, allowRoomMention, tableDepth = tableDepth, elementDepth = elementDepth)
+            appendNodes(nodes, ctx, resultMeta)
         }
         return resultMeta.toResult(annotatedString)
     }
@@ -352,7 +362,7 @@ class MatrixHtmlParser(
     ): InlineTableInfo {
         val tableDepth = ctx.tableDepth + 1
         val caption = children().firstOrNull { it.normalName() == "caption" }?.let {
-            parseNodesToResult(it.childNodes(), ctx.style, ctx.allowRoomMention, tableDepth)
+            parseNodesToResult(it.childNodes(), ctx.style, ctx.allowRoomMention, tableDepth, ctx.elementDepth)
         }
         val rowElements = tableRows()
         val rows = mutableListOf<TableRowInfo>()
@@ -371,7 +381,7 @@ class MatrixHtmlParser(
                 cells = keptCells.map { cell ->
                     TableCellInfo(
                         isHeader = cell.normalName() == "th",
-                        content = parseNodesToResult(cell.childNodes(), ctx.style, ctx.allowRoomMention, tableDepth),
+                        content = parseNodesToResult(cell.childNodes(), ctx.style, ctx.allowRoomMention, tableDepth, ctx.elementDepth),
                     )
                 }
             )
