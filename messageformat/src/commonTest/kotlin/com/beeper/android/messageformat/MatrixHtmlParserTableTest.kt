@@ -178,13 +178,14 @@ class MatrixHtmlParserTableTest {
     }
 
     @Test
-    fun deeplyNestedTablesBecomeText() {
-        val innermost = "<table><tr><td>deep</td></tr></table>"
+    fun deeplyNestedTablesBecomeFallbackText() {
+        val innermost = "<table><caption>Cap</caption><tr><td>Name</td><td>Value</td></tr><tr><td>A</td><td>1</td></tr></table>"
         val middle = "<table><tr><td>$innermost</td></tr></table>"
-        val outer = parseSingleTable("<table><tr><td>$middle</td></tr></table>")
+        val result = parser.parseHtml("<table><tr><td>$middle</td></tr></table>", richTableFallbackStyle, allowRoomMention = false)
+        val outer = assertNotNull(result.inlineTables[MatrixBodyAnnotations.INLINE_TABLE_PREFIX + "0"])
         val middleTable = assertNotNull(outer.rows.single().cells.single().content.inlineTables.values.singleOrNull())
         val middleCell = middleTable.rows.single().cells.single().content
         assertTrue(middleCell.inlineTables.isEmpty())
-        assertEquals("deep", middleCell.text.text)
+        assertEquals("Cap\nName\tValue\nA\t1", middleCell.text.text)
     }
 }

@@ -530,7 +530,8 @@ class MatrixHtmlParser(
                 PreviousRenderedInfo(nextShouldTrimBlank = true)
             }
             "table" -> if (ctx.tableDepth >= MAX_TABLE_NESTING) {
-                appendNodes(el.childNodes(), ctx, resultMeta)
+                append(ctx.style.formatTableFallback(el.parseTableInfo(ctx)))
+                PreviousRenderedInfo()
             } else {
                 // No newline separation needed, since we should have a wrapping paragraph style
                 val tableInfo = el.parseTableInfo(ctx)

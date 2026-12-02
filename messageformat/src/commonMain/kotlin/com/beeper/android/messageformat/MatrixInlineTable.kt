@@ -182,7 +182,8 @@ fun MatrixInlineTable(
                 headerBackground = headerBackground,
                 gridLineWidth = tableStyle.gridLineWidth,
                 cellPadding = tableStyle.cellPadding,
-                modifier = Modifier.fillMaxWidth().border(tableStyle.gridLineWidth, gridColor),
+                // Leaves room for the caption and truncation marker once the height is capped
+                modifier = Modifier.weight(1f, fill = false).fillMaxWidth().border(tableStyle.gridLineWidth, gridColor),
             ) { cell ->
                 MatrixStyledFormattedText(
                     parseResult = cell.content,
