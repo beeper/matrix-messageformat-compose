@@ -25,6 +25,13 @@ import org.jsoup.nodes.TextNode
 
 internal const val VERBOSE_DBG = false
 
+// Limits on what a table renders, since the grid composes rows x widest row cells
+internal const val MAX_TABLE_ROWS = 100
+internal const val MAX_TABLE_COLUMNS = 20
+internal const val MAX_TABLE_SLOTS = 1000
+// Tables nested deeper render their content as plain text
+internal const val MAX_TABLE_NESTING = 2
+
 const val MENTION_ROOM = "@room"
 
 typealias Lookahead = List<Node>
@@ -51,6 +58,7 @@ class MatrixHtmlParser(
         val pendingBlankText: String? = null,
         val indentedBlockDepth: Int = 0,
         val currentAnnotationTags: List<String> = emptyList(),
+        val tableDepth: Int = 0,
     ) {
         val shouldIgnoreWhitespace: Boolean
             get() = !preFormattedText && (unorderedListScope != null || orderedListScope != null)
@@ -286,10 +294,11 @@ class MatrixHtmlParser(
         nodes: List<Node>,
         style: MatrixBodyPreFormatStyle,
         allowRoomMention: Boolean,
+        tableDepth: Int = 0,
     ): MatrixBodyParseResult {
         val resultMeta = RenderResultMeta()
         val annotatedString = buildAnnotatedString {
-            appendNodes(nodes, RenderContext(style, allowRoomMention), resultMeta)
+            appendNodes(nodes, RenderContext(style, allowRoomMention, tableDepth = tableDepth), resultMeta)
         }
         return resultMeta.toResult(annotatedString)
     }
@@ -354,19 +363,38 @@ class MatrixHtmlParser(
     private fun Element.parseTableInfo(
         ctx: RenderContext,
     ): InlineTableInfo {
+        val tableDepth = ctx.tableDepth + 1
         val caption = children().firstOrNull { it.normalName() == "caption" }?.let {
-            parseNodesToResult(it.childNodes(), ctx.style, ctx.allowRoomMention)
+            parseNodesToResult(it.childNodes(), ctx.style, ctx.allowRoomMention, tableDepth)
         }
-        val rows = tableRows().map { row ->
-            val cells = row.tableCells().map { cell ->
-                TableCellInfo(
-                    isHeader = cell.normalName() == "th",
-                    content = parseNodesToResult(cell.childNodes(), ctx.style, ctx.allowRoomMention),
-                )
+        val rowElements = tableRows()
+        val rows = mutableListOf<TableRowInfo>()
+        var columns = 0
+        var isTruncated = rowElements.size > MAX_TABLE_ROWS
+        for (row in rowElements.take(MAX_TABLE_ROWS)) {
+            val cellElements = row.tableCells()
+            if (cellElements.size > MAX_TABLE_COLUMNS) isTruncated = true
+            val keptCells = cellElements.take(MAX_TABLE_COLUMNS)
+            if ((rows.size + 1) * maxOf(columns, keptCells.size) > MAX_TABLE_SLOTS) {
+                isTruncated = true
+                break
             }
-            TableRowInfo(cells = cells)
+            columns = maxOf(columns, keptCells.size)
+            rows += TableRowInfo(
+                cells = keptCells.map { cell ->
+                    TableCellInfo(
+                        isHeader = cell.normalName() == "th",
+                        content = parseNodesToResult(cell.childNodes(), ctx.style, ctx.allowRoomMention, tableDepth),
+                    )
+                }
+            )
         }
-        return InlineTableInfo(rows = rows, caption = caption, indentionDepth = ctx.indentedBlockDepth)
+        return InlineTableInfo(
+            rows = rows,
+            caption = caption,
+            indentionDepth = ctx.indentedBlockDepth,
+            isTruncated = isTruncated,
+        )
     }
 
     private fun Builder.appendElement(
@@ -501,7 +529,9 @@ class MatrixHtmlParser(
                 }
                 PreviousRenderedInfo(nextShouldTrimBlank = true)
             }
-            "table" -> {
+            "table" -> if (ctx.tableDepth >= MAX_TABLE_NESTING) {
+                appendNodes(el.childNodes(), ctx, resultMeta)
+            } else {
                 // No newline separation needed, since we should have a wrapping paragraph style
                 val tableInfo = el.parseTableInfo(ctx)
                 val fallback = ctx.style.formatTableFallback(tableInfo).ifEmpty { " " }

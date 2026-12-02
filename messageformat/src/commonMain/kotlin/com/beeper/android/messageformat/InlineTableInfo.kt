@@ -7,6 +7,8 @@ data class InlineTableInfo(
     val rows: List<TableRowInfo>,
     val caption: MatrixBodyParseResult? = null,
     val indentionDepth: Int = 0,
+    /** Whether rows or cells beyond the table size limits were dropped. */
+    val isTruncated: Boolean = false,
 )
 
 data class TableRowInfo(

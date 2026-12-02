@@ -144,4 +144,47 @@ class MatrixHtmlParserTableTest {
 
         assertEquals("\u200B ", result.text.text)
     }
+
+    private fun parseSingleTable(html: String): InlineTableInfo {
+        val result = parser.parseHtml(html, MatrixBodyPreFormatStyle(), allowRoomMention = false)
+        return assertNotNull(result.inlineTables[MatrixBodyAnnotations.INLINE_TABLE_PREFIX + "0"])
+    }
+
+    @Test
+    fun smallTableIsNotTruncated() {
+        val table = parseSingleTable("<table><tr><td>a</td><td>b</td></tr><tr><td>c</td></tr></table>")
+        assertEquals(2, table.rows.size)
+        assertEquals(false, table.isTruncated)
+    }
+
+    @Test
+    fun rowsAndColumnsAreCapped() {
+        val tooManyRows = parseSingleTable("<table>" + "<tr><td>a</td><td>b</td></tr>".repeat(MAX_TABLE_ROWS + 50) + "</table>")
+        assertEquals(MAX_TABLE_ROWS, tooManyRows.rows.size)
+        assertTrue(tooManyRows.isTruncated)
+
+        val tooManyColumns = parseSingleTable("<table><tr>" + "<td>a</td>".repeat(MAX_TABLE_COLUMNS + 5) + "</tr></table>")
+        assertEquals(MAX_TABLE_COLUMNS, tooManyColumns.rows.single().cells.size)
+        assertTrue(tooManyColumns.isTruncated)
+    }
+
+    @Test
+    fun raggedTableStaysWithinSlotLimit() {
+        val html = "<table>" + "<tr></tr>".repeat(5000) + "<tr>" + "<td>x</td>".repeat(3000) + "</tr></table>"
+        val table = parseSingleTable(html)
+        val columns = table.rows.maxOf { it.cells.size }
+        assertTrue(table.rows.size * columns <= MAX_TABLE_SLOTS)
+        assertTrue(table.isTruncated)
+    }
+
+    @Test
+    fun deeplyNestedTablesBecomeText() {
+        val innermost = "<table><tr><td>deep</td></tr></table>"
+        val middle = "<table><tr><td>$innermost</td></tr></table>"
+        val outer = parseSingleTable("<table><tr><td>$middle</td></tr></table>")
+        val middleTable = assertNotNull(outer.rows.single().cells.single().content.inlineTables.values.singleOrNull())
+        val middleCell = middleTable.rows.single().cells.single().content
+        assertTrue(middleCell.inlineTables.isEmpty())
+        assertEquals("deep", middleCell.text.text)
+    }
 }
