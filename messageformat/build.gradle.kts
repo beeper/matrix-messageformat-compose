@@ -41,7 +41,6 @@ kotlin {
                 implementation(compose.material3)
                 implementation(libs.kermit)
                 implementation(libs.jsoup)
-                implementation(libs.htmlcompressor)
                 implementation(libs.kotlinx.serialization.json)
                 implementation(libs.ktor.client.core)
             }
