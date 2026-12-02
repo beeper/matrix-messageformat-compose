@@ -2,6 +2,7 @@ package com.beeper.android.messageformat.markdown
 
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 
 class MatrixMarkdownParserTest {
 
@@ -130,5 +131,21 @@ class MatrixMarkdownParserTest {
     fun listsFollowTheirOwnFeature() {
         assertEquals("- a<br>- b", html("- a\n- b", setOf(MarkdownFeature.ORDERED_LIST)))
         assertEquals("1. a<br>2. b", html("1. a\n2. b", setOf(MarkdownFeature.UNORDERED_LIST)))
+    }
+
+    @Test
+    fun tableRowsArePaddedToTheHeader() {
+        assertEquals(
+            "<table><thead><tr><th>a</th><th>b</th></tr></thead><tbody><tr><td>1</td><td></td></tr></tbody></table>",
+            html("| a | b |\n|:--|--:|\n| 1 |"),
+        )
+    }
+
+    @Test
+    fun tableRowPaddingIsBoundedByInputSize() {
+        val columns = 3000
+        val markdown = "|" + "a|".repeat(columns) + "\n|" + "-|".repeat(columns) + "\n" + "|1|\n".repeat(3000)
+        val output = html(markdown)
+        assertTrue(output.length < markdown.length * 20, "output length ${output.length}")
     }
 }

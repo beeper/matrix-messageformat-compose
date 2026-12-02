@@ -291,12 +291,14 @@ private object TableProvider : GeneratingProvider {
         val header = node.findChildOfType(GFMElementTypes.HEADER)
         val columns = header?.children?.count { it.type == GFMTokenTypes.CELL } ?: 0
         visitor.consumeTagOpen(node, "table")
+        // Padding every row to the header width would make the output grow quadratically with the input
+        var paddingBudget = node.endOffset - node.startOffset
         var bodyOpen = false
         for (child in node.children) {
             when (child.type) {
                 GFMElementTypes.HEADER -> {
                     visitor.consumeHtml("<thead>")
-                    renderRow(visitor, child, "th", columns)
+                    paddingBudget -= renderRow(visitor, child, "th", columns, paddingBudget)
                     visitor.consumeHtml("</thead>")
                 }
                 GFMElementTypes.ROW -> {
@@ -304,7 +306,7 @@ private object TableProvider : GeneratingProvider {
                         visitor.consumeHtml("<tbody>")
                         bodyOpen = true
                     }
-                    renderRow(visitor, child, "td", columns)
+                    paddingBudget -= renderRow(visitor, child, "td", columns, paddingBudget)
                 }
             }
         }
@@ -312,7 +314,14 @@ private object TableProvider : GeneratingProvider {
         visitor.consumeTagClose("table")
     }
 
-    private fun renderRow(visitor: HtmlGenerator.HtmlGeneratingVisitor, row: ASTNode, cellTag: String, columns: Int) {
+    /** Returns the number of empty cells added to pad the row to [columns], at most [paddingBudget]. */
+    private fun renderRow(
+        visitor: HtmlGenerator.HtmlGeneratingVisitor,
+        row: ASTNode,
+        cellTag: String,
+        columns: Int,
+        paddingBudget: Int,
+    ): Int {
         visitor.consumeTagOpen(row, "tr")
         val cells = row.children.filter { it.type == GFMTokenTypes.CELL }
         for (cell in cells.take(columns)) {
@@ -320,8 +329,10 @@ private object TableProvider : GeneratingProvider {
             visitor.visitNode(cell)
             visitor.consumeTagClose(cellTag)
         }
-        repeat(columns - cells.size) { visitor.consumeHtml("<$cellTag></$cellTag>") }
+        val padding = (columns - cells.size).coerceIn(0, paddingBudget.coerceAtLeast(0))
+        repeat(padding) { visitor.consumeHtml("<$cellTag></$cellTag>") }
         visitor.consumeTagClose("tr")
+        return padding
     }
 }
 
