@@ -162,21 +162,19 @@ abstract class MatrixBodyStyledFormatter {
                 }
 
                 MatrixBodyAnnotations.DETAILS_SUMMARY -> {
-                    val attributes = annotation.value.toDetailsAttributesOrNull()
-                    if (attributes == null) {
-                        log.e("Details summary data parsing error: ${annotation.value}")
+                    try {
+                        formatDetailsSummary(Json.decodeFromString<DetailsAttributes>(annotation.value), context)
+                    } catch (e: Exception) {
+                        log.e("Details summary data parsing error", e)
                         null
-                    } else {
-                        formatDetailsSummary(attributes, context)
                     }
                 }
                 MatrixBodyAnnotations.DETAILS_CONTENT -> {
-                    val attributes = annotation.value.toDetailsAttributesOrNull()
-                    if (attributes == null) {
-                        log.e("Details content data parsing error: ${annotation.value}")
+                    try {
+                        formatDetailsContent(Json.decodeFromString<DetailsAttributes>(annotation.value), context)
+                    } catch (e: Exception) {
+                        log.e("Details content data parsing error", e)
                         null
-                    } else {
-                        formatDetailsContent(attributes, context)
                     }
                 }
                 MatrixBodyAnnotations.SYNTAX_MARKER -> {

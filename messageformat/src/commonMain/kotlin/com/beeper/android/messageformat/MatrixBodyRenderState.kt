@@ -10,6 +10,7 @@ import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.buildAnnotatedString
 import co.touchlab.kermit.Logger
 import kotlinx.collections.immutable.ImmutableList
+import kotlinx.serialization.json.Json
 import kotlin.math.max
 
 class MatrixFormatOnTextRenderResult(
@@ -91,7 +92,13 @@ private fun AnnotatedString.applyFormatRenderState(expandedItems: Set<Int>): Ann
     return buildAnnotatedString {
         var index = 0
         for (range in detailContents) {
-            if (range.item.toDetailsAttributesOrNull()?.revealId in expandedItems) {
+            val revealId = try {
+                Json.decodeFromString<DetailsAttributes>(range.item).revealId
+            } catch (e: Exception) {
+                Logger.withTag("MatrixBodyFormatRenderState").e("Details data parsing error", e)
+                null
+            }
+            if (revealId in expandedItems) {
                 continue
             }
             if (index > range.start) {

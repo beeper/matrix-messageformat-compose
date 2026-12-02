@@ -1,7 +1,6 @@
 package com.beeper.android.messageformat
 
 import kotlinx.serialization.Serializable
-import kotlinx.serialization.json.Json
 
 /**
  * String annotation tag names that are applied in the first processing pass,
@@ -74,9 +73,6 @@ data class DetailsAttributes(
     val revealId: Int,
     val indention: BlockIndention? = null,
 )
-
-internal fun String.toDetailsAttributesOrNull(): DetailsAttributes? =
-    runCatching { Json.decodeFromString<DetailsAttributes>(this) }.getOrNull()
 
 /** Holders of parsed matrix.to links. */
 @Serializable
