@@ -125,7 +125,7 @@ fun matrixFormatOnTextRenderResult(
             Pair(attributes, it)
         }
     }
-    val spanBackgrounds = spans(style.drawBehindSpan) { it.bgColor != null }
+    val backgroundSpans = spans(style.drawBehindSpan) { it.bgColor != null }
     val spoilers = spans(style.drawAboveSpan) { it.isSpoiler }
     // Find details tags spans
     val fullDetailsSummaries = text.mapAnnotationsIfSet(style.drawBehindDetailsSummary, MatrixBodyAnnotations.DETAILS_SUMMARY) { annotation ->
@@ -171,7 +171,7 @@ fun matrixFormatOnTextRenderResult(
         blockQuotes = blockQuotes,
         inlineCode = inlineCode,
         blockCode = blockCode,
-        spanBackgrounds = spanBackgrounds,
+        backgroundSpans = backgroundSpans,
         spoilers = spoilers,
         fullDetailsSummaries = fullDetailsSummaries,
         detailsSummariesFirstLines = detailsSummariesFirstLines,
@@ -224,7 +224,7 @@ fun DrawScope.drawMatrixBodyBackgrounds(
     drawFor(style.drawBehindInlineCode, result.inlineCode)
     drawFor(style.drawBehindRoomMention, result.roomMentions)
     drawFor(style.drawBehindUserMention, result.userMentions)
-    drawFor(style.drawBehindSpan, result.spanBackgrounds, interactionState)
+    drawFor(style.drawBehindSpan, result.backgroundSpans, interactionState)
     drawFor(style.drawBehindDetailsSummary, result.fullDetailsSummaries, interactionState)
     drawFor(style.drawBehindDetailsSummaryFirstLine, result.detailsSummariesFirstLines, interactionState)
     drawFor(style.drawBehindDetailsContent, result.detailsContents, interactionState)
