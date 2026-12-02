@@ -730,9 +730,10 @@ class MatrixHtmlParser(
         }
     }
 
+    private fun Lookahead.firstNonBlank(): Node? = firstOrNull { it !is TextNode || !it.isBlank }
+
     private fun Lookahead.shouldTrimEncompassingWhitespace(): Boolean {
-        return when (val it = firstOrNull()) {
-            is TextNode -> it.isBlank && subList(1, size).shouldTrimEncompassingWhitespace()
+        return when (val it = firstNonBlank()) {
             is Element -> when (it.normalName()) {
                 "b", "strong",
                 "i", "em",
@@ -757,8 +758,7 @@ class MatrixHtmlParser(
      * This does *not* include *explicit* newlines e.g. via <br> or <p> tags.
      */
     private fun Lookahead.hasImplicitNewline(): Boolean {
-        return when (val it = firstOrNull()) {
-            is TextNode -> it.isBlank && subList(1, size).hasImplicitNewline()
+        return when (val it = firstNonBlank()) {
             is Element -> when (it.normalName()) {
                 "ul",
                 "ol",
