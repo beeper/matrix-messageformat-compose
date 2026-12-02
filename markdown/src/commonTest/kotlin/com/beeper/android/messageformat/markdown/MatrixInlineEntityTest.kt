@@ -195,4 +195,21 @@ class MatrixInlineEntityTest {
         assertEquals(2 to 8, mention.start to mention.end)
         assertTrue(mention.item.contains("@bob:example.org"))
     }
+
+    @Test
+    fun textUsingEveryPlaceholderCandidateStillFormats() {
+        val privateUse = ('\uE000'..'\uF8FF').joinToString("")
+        val text = "$privateUse **@Alice**"
+        val start = text.indexOf("@Alice")
+        val entities = listOf(MatrixInlineEntity.UserMention(start, start + 6, "@alice:example.org"))
+
+        val draft = parser.toDraft(text, entities)
+        assertEquals(text, draft.body)
+        assertEquals(listOf("@alice:example.org"), draft.mentionedUserIds)
+
+        val annotated = parser.annotateSource(text, entities)
+        assertEquals(text, annotated.text.text)
+        val mention = annotated.text.getStringAnnotations(MatrixBodyAnnotations.USER_MENTION, 0, text.length).single()
+        assertEquals(start, mention.start)
+    }
 }

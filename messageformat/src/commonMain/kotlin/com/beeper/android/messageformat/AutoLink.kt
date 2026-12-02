@@ -1,11 +1,52 @@
 package com.beeper.android.messageformat
 
 import androidx.compose.ui.text.AnnotatedString
+import co.touchlab.kermit.Logger
 import com.beeper.android.messageformat.MatrixPatterns.MATRIX_TO_LINK_PREFIX
 import kotlinx.serialization.json.Json
+import java.util.regex.Pattern
+
+// Longer candidates aren't linked, because matching them can exhaust the regex engine's stack
+private const val MAX_AUTO_LINK_CANDIDATE_LENGTH = 4096
+
+private class AutoLink(val tag: String, val annotation: String, val start: Int, val end: Int)
 
 /** [text] must already be in the builder, starting at [offset]. */
 fun AnnotatedString.Builder.addAutoLinkAnnotations(text: String, offset: Int, style: MatrixBodyPreFormatStyle) {
+    val links = try {
+        findAutoLinks(text, style)
+    } catch (e: Exception) {
+        Logger.withTag("AutoLink").e("Failed to auto-link text", e)
+        return
+    } catch (e: StackOverflowError) {
+        Logger.withTag("AutoLink").e("Failed to auto-link text", e)
+        return
+    }
+    links.forEach { addStringAnnotation(it.tag, it.annotation, offset + it.start, offset + it.end) }
+}
+
+/** Matches within each whitespace-separated candidate of at most [MAX_AUTO_LINK_CANDIDATE_LENGTH] characters. */
+private fun Pattern.findInCandidates(text: String): List<Pair<Int, Int>> {
+    val matcher = matcher(text).useTransparentBounds(true).useAnchoringBounds(false)
+    return buildList {
+        var start = 0
+        while (start < text.length) {
+            while (start < text.length && text[start].isAsciiWhitespace()) start++
+            var end = start
+            while (end < text.length && !text[end].isAsciiWhitespace()) end++
+            if (end - start in 1..MAX_AUTO_LINK_CANDIDATE_LENGTH) {
+                matcher.region(start, end)
+                while (matcher.find()) add(matcher.start() to matcher.end())
+            }
+            start = end
+        }
+    }
+}
+
+private fun Char.isAsciiWhitespace() = this == ' ' || this == '\t' || this == '\n' || this == '\r' || this == '\u000C'
+
+private fun findAutoLinks(text: String, style: MatrixBodyPreFormatStyle): List<AutoLink> {
+    val links = mutableListOf<AutoLink>()
     // Avoid adding overlapping links
     val linkedRanges = mutableListOf<Pair<Int, Int>>()
     fun overlapsExistingLink(start: Int, end: Int): Boolean {
@@ -16,25 +57,20 @@ fun AnnotatedString.Builder.addAutoLinkAnnotations(text: String, offset: Int, st
 
     // Like LinkifyCompat, the earlier match wins when a web URL and an email address overlap: an address keeps
     // its domain from becoming a web link, a URL keeps an address-like path (Mastodon /@user@server/id) intact.
-    val webUrlRanges = style.autoLinkUrlPattern?.matcher(text)?.let { matcher ->
-        buildList { while (matcher.find()) add(matcher.start() to matcher.end()) }
-    }.orEmpty()
+    val webUrlRanges = style.autoLinkUrlPattern?.findInCandidates(text).orEmpty()
 
     // Auto-linkification of email addresses
     if (style.autoLinkEmailAddressPattern != null) {
-        val matcher = style.autoLinkEmailAddressPattern.matcher(text)
-        while (matcher.find()) {
-            val startInText = matcher.start()
-            val endInText = matcher.end()
+        for ((startInText, endInText) in style.autoLinkEmailAddressPattern.findInCandidates(text)) {
             if (webUrlRanges.any { (urlStart, urlEnd) -> urlStart < startInText && urlEnd > startInText && !overlapsExistingLink(urlStart, urlEnd) }) {
                 continue
             }
             val emailAddress = text.substring(startInText, endInText)
-            addStringAnnotation(
+            links += AutoLink(
                 MatrixBodyAnnotations.MAIL_ADDRESS,
                 emailAddress,
-                offset + startInText,
-                offset + endInText,
+                startInText,
+                endInText,
             )
             linkedRanges += startInText to endInText
         }
@@ -56,11 +92,11 @@ fun AnnotatedString.Builder.addAutoLinkAnnotations(text: String, offset: Int, st
             is MatrixToLink.RoomLink -> MatrixBodyAnnotations.ROOM_LINK
             is MatrixToLink.MessageLink -> MatrixBodyAnnotations.MESSAGE_LINK
         }
-        addStringAnnotation(
+        links += AutoLink(
             tag,
             Json.encodeToString(matrixLink),
-            offset + startInText,
-            offset + endInText,
+            startInText,
+            endInText,
         )
         linkedRanges += startInText to endInText
     }
@@ -88,11 +124,11 @@ fun AnnotatedString.Builder.addAutoLinkAnnotations(text: String, offset: Int, st
             is MatrixToLink.MessageLink -> MatrixBodyAnnotations.MESSAGE_LINK
             null -> MatrixBodyAnnotations.WEB_LINK
         }
-        addStringAnnotation(
+        links += AutoLink(
             tag,
             matrixLink?.let { Json.encodeToString(it) } ?: url,
-            offset + startInText,
-            offset + endInText,
+            startInText,
+            endInText,
         )
         linkedRanges += startInText to endInText
     }
@@ -110,12 +146,13 @@ fun AnnotatedString.Builder.addAutoLinkAnnotations(text: String, offset: Int, st
                 via = null,
                 rawUrl = "$MATRIX_TO_LINK_PREFIX${match.value.replace("#", "%23")}",
             )
-        addStringAnnotation(
+        links += AutoLink(
             MatrixBodyAnnotations.ROOM_LINK,
             Json.encodeToString(roomLink),
-            offset + startInText,
-            offset + endInText,
+            startInText,
+            endInText,
         )
         linkedRanges += startInText to endInText
     }
+    return links
 }

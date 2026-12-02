@@ -489,18 +489,17 @@ open class DefaultMatrixBodyStyledFormatter(
     }
 
     override fun formatWebLink(href: String, context: FormatContext): List<AnnotatedString.Annotation>? {
-        val hasScheme = Regex("^[a-zA-Z][a-zA-Z0-9+.-]*:").containsMatchIn(href)
-        val url = if (hasScheme) {
-            href
-        } else {
-            "http://$href"
-        }
+        val url = webLinkUrl(href)
         return listOf(
             LinkAnnotation.Url(url, urlStyle) {
                 if (interceptLinkClicks(context)) {
                     return@Url
                 }
-                handleWebLinkClick(url)
+                try {
+                    handleWebLinkClick(url)
+                } catch (e: Exception) {
+                    log.w("Failed to open link", e)
+                }
             },
         )
     }
@@ -539,4 +538,14 @@ open class DefaultMatrixBodyStyledFormatter(
             baseParagraphStyle(context),
         )
     }
+}
+
+private val SCHEME_REGEX = Regex("^[a-zA-Z][a-zA-Z0-9+.-]*:")
+
+// A dotted host with a port, like example.com:8080/path, looks like a scheme but isn't one
+private val HOST_WITH_PORT_REGEX = Regex("^[a-zA-Z0-9-]+(\\.[a-zA-Z0-9-]+)+:[0-9]+([/?#]|$)")
+
+internal fun webLinkUrl(href: String): String {
+    val hasScheme = SCHEME_REGEX.containsMatchIn(href) && !HOST_WITH_PORT_REGEX.containsMatchIn(href)
+    return if (hasScheme) href else "http://$href"
 }
