@@ -131,7 +131,7 @@ fun TextRenderScreen() {
             ) {
                 val preFormatStyle = remember(scrollCodeBlocks) {
                     MatrixBodyPreFormatStyle(
-                        scrollCodeBlocks = scrollCodeBlocks,
+                        maxScrollingCodeLines = if (scrollCodeBlocks) 100 else 0,
                         // For some reason, having anything that's not exactly one character long here, breaks our annotation finding logic on text layout
                         // for JVM targets.
                         formatInlineImageFallback = { "\uFFFD" },

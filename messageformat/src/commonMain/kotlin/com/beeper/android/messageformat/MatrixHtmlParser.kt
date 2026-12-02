@@ -61,6 +61,8 @@ class MatrixHtmlParser(
         val tableDepth: Int = 0,
         val elementDepth: Int = 0,
         val indention: BlockIndention? = null,
+        // Shared with table cells, which render in the same message
+        val scrollingCodeLines: ScrollingCodeLines = ScrollingCodeLines(style.maxScrollingCodeLines),
     ) {
         val shouldIgnoreWhitespace: Boolean
             get() = !preFormattedText && (unorderedListScope != null || orderedListScope != null)
@@ -96,6 +98,10 @@ class MatrixHtmlParser(
 
     private data class OrderedListScope(
         var nextNumber: Int = 1,
+    )
+
+    private class ScrollingCodeLines(
+        var remaining: Int,
     )
 
     data class UnorderedListScope(
@@ -293,10 +299,17 @@ class MatrixHtmlParser(
         allowRoomMention: Boolean,
         tableDepth: Int,
         elementDepth: Int,
+        scrollingCodeLines: ScrollingCodeLines,
     ): MatrixBodyParseResult {
         val resultMeta = RenderResultMeta()
         val annotatedString = buildAnnotatedString {
-            val ctx = RenderContext(style, allowRoomMention, tableDepth = tableDepth, elementDepth = elementDepth)
+            val ctx = RenderContext(
+                style,
+                allowRoomMention,
+                tableDepth = tableDepth,
+                elementDepth = elementDepth,
+                scrollingCodeLines = scrollingCodeLines,
+            )
             appendNodes(nodes, ctx, resultMeta)
         }
         return resultMeta.toResult(annotatedString)
@@ -304,9 +317,11 @@ class MatrixHtmlParser(
 
     private fun Element.isScrollableCodeBlock(ctx: RenderContext): Boolean {
         return !newlineDbg &&
+            ctx.scrollingCodeLines.remaining > 0 &&
             childNodes().all { it is TextNode } &&
             siblingNodes().all { it is TextNode && it.wholeText.all { char -> char == '\n' } } &&
-            ctx.currentAnnotationTags.all { it in SCROLLABLE_CODE_BLOCK_PARENT_TAGS }
+            ctx.currentAnnotationTags.all { it in SCROLLABLE_CODE_BLOCK_PARENT_TAGS } &&
+            wholeText().removeSuffix("\n").split('\n').count { it.isNotEmpty() } <= ctx.scrollingCodeLines.remaining
     }
 
     private fun Builder.appendScrollableCodeBlock(
@@ -334,6 +349,7 @@ class MatrixHtmlParser(
         }
         if (lines.isNotEmpty()) {
             resultMeta.inlineCodeBlocks[id] = InlineCodeBlockInfo(lines = lines, lineEnd = lineEndId)
+            ctx.scrollingCodeLines.remaining -= lines.size
         }
     }
 
@@ -364,7 +380,7 @@ class MatrixHtmlParser(
     ): InlineTableInfo {
         val tableDepth = ctx.tableDepth + 1
         val caption = children().firstOrNull { it.normalName() == "caption" }?.let {
-            parseNodesToResult(it.childNodes(), ctx.style, ctx.allowRoomMention, tableDepth, ctx.elementDepth)
+            parseNodesToResult(it.childNodes(), ctx.style, ctx.allowRoomMention, tableDepth, ctx.elementDepth, ctx.scrollingCodeLines)
         }
         val rowElements = tableRows()
         val rows = mutableListOf<TableRowInfo>()
@@ -383,7 +399,7 @@ class MatrixHtmlParser(
                 cells = keptCells.map { cell ->
                     TableCellInfo(
                         isHeader = cell.normalName() == "th",
-                        content = parseNodesToResult(cell.childNodes(), ctx.style, ctx.allowRoomMention, tableDepth, ctx.elementDepth),
+                        content = parseNodesToResult(cell.childNodes(), ctx.style, ctx.allowRoomMention, tableDepth, ctx.elementDepth, ctx.scrollingCodeLines),
                     )
                 }
             )
@@ -428,7 +444,7 @@ class MatrixHtmlParser(
             "code" -> {
                 val annotation = if (ctx.preFormattedText) MatrixBodyAnnotations.BLOCK_CODE else MatrixBodyAnnotations.INLINE_CODE
                 val nextPrevRenderInfo = withAnnotation(ctx, annotation, "") { ctx ->
-                    if (ctx.style.scrollCodeBlocks && ctx.preFormattedText && el.isScrollableCodeBlock(ctx)) {
+                    if (ctx.preFormattedText && el.isScrollableCodeBlock(ctx)) {
                         appendScrollableCodeBlock(el, ctx, resultMeta)
                         PreviousRenderedInfo()
                     } else {
