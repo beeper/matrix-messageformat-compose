@@ -46,8 +46,11 @@ data class MatrixBodyPreFormatStyle(
     val isValidInlineImageUri: (String) -> Boolean = MatrixPatterns::isValidMatrixUri,
     /** Set to true if your client supports MSC4144. */
     val stripPerMessageProfileFallback: Boolean = false,
-    /** Render eligible code blocks with horizontal scrolling instead of wrapping. */
-    val scrollCodeBlocks: Boolean = false,
+    /**
+     * Lines per message that eligible code blocks may render with horizontal scrolling instead of wrapping, 0 to disable.
+     * Code blocks that don't fit into the remaining budget wrap. Each scrolling line composes its own text, so keep this small.
+     */
+    val maxScrollingCodeLines: Int = 0,
 )
 
 /**

@@ -6,7 +6,8 @@ import kotlin.test.assertTrue
 
 class MatrixHtmlParserCodeBlockTest {
     private val parser = MatrixHtmlParser()
-    private val style = MatrixBodyPreFormatStyle(scrollCodeBlocks = true)
+    private val maxLines = 100
+    private val style = MatrixBodyPreFormatStyle(maxScrollingCodeLines = maxLines)
 
     private fun MatrixBodyParseResult.scrollingLines(): Int =
         inlineCodeBlocks.values.sumOf { it.lines.size } +
@@ -17,9 +18,15 @@ class MatrixHtmlParserCodeBlockTest {
     private fun codeBlock(lines: Int) = "<pre><code>${(1..lines).joinToString("\n") { "line $it" }}</code></pre>"
 
     @Test
+    fun noScrollingByDefault() {
+        val result = parser.parseHtml(codeBlock(1), MatrixBodyPreFormatStyle(), allowRoomMention = false)
+        assertEquals(0, result.scrollingLines())
+    }
+
+    @Test
     fun scrollsCodeBlocksWithinLimit() {
-        val result = parser.parseHtml(codeBlock(MAX_SCROLLING_CODE_LINES), style, allowRoomMention = false)
-        assertEquals(MAX_SCROLLING_CODE_LINES, result.scrollingLines())
+        val result = parser.parseHtml(codeBlock(maxLines), style, allowRoomMention = false)
+        assertEquals(maxLines, result.scrollingLines())
     }
 
     @Test
@@ -33,7 +40,7 @@ class MatrixHtmlParserCodeBlockTest {
     @Test
     fun limitCoversManyBlocks() {
         val result = parser.parseHtml("<p>a</p>${codeBlock(1)}".repeat(5_000), style, allowRoomMention = false)
-        assertEquals(MAX_SCROLLING_CODE_LINES, result.scrollingLines())
+        assertEquals(maxLines, result.scrollingLines())
     }
 
     @Test
@@ -41,6 +48,6 @@ class MatrixHtmlParserCodeBlockTest {
         val cells = "<td>${codeBlock(1)}</td>".repeat(10)
         val table = "<table>${"<tr>$cells</tr>".repeat(20)}</table>"
         val result = parser.parseHtml(table, style, allowRoomMention = false)
-        assertEquals(MAX_SCROLLING_CODE_LINES, result.scrollingLines())
+        assertEquals(maxLines, result.scrollingLines())
     }
 }

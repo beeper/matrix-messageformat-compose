@@ -32,8 +32,6 @@ internal const val MAX_TABLE_SLOTS = 1000
 internal const val MAX_TABLE_NESTING = 2
 // Elements nested deeper render their content as plain text, which also bounds how deeply annotations nest
 internal const val MAX_ELEMENT_DEPTH = 100
-// Code blocks past this many scrolling lines per message wrap instead, since each scrolling line composes its own text
-internal const val MAX_SCROLLING_CODE_LINES = 100
 
 const val MENTION_ROOM = "@room"
 
@@ -64,7 +62,7 @@ class MatrixHtmlParser(
         val elementDepth: Int = 0,
         val indention: BlockIndention? = null,
         // Shared with table cells, which render in the same message
-        val scrollingCodeLines: ScrollingCodeLines = ScrollingCodeLines(),
+        val scrollingCodeLines: ScrollingCodeLines = ScrollingCodeLines(style.maxScrollingCodeLines),
     ) {
         val shouldIgnoreWhitespace: Boolean
             get() = !preFormattedText && (unorderedListScope != null || orderedListScope != null)
@@ -103,7 +101,7 @@ class MatrixHtmlParser(
     )
 
     private class ScrollingCodeLines(
-        var remaining: Int = MAX_SCROLLING_CODE_LINES,
+        var remaining: Int,
     )
 
     data class UnorderedListScope(
@@ -319,6 +317,7 @@ class MatrixHtmlParser(
 
     private fun Element.isScrollableCodeBlock(ctx: RenderContext): Boolean {
         return !newlineDbg &&
+            ctx.scrollingCodeLines.remaining > 0 &&
             childNodes().all { it is TextNode } &&
             siblingNodes().all { it is TextNode && it.wholeText.all { char -> char == '\n' } } &&
             ctx.currentAnnotationTags.all { it in SCROLLABLE_CODE_BLOCK_PARENT_TAGS } &&
@@ -445,7 +444,7 @@ class MatrixHtmlParser(
             "code" -> {
                 val annotation = if (ctx.preFormattedText) MatrixBodyAnnotations.BLOCK_CODE else MatrixBodyAnnotations.INLINE_CODE
                 val nextPrevRenderInfo = withAnnotation(ctx, annotation, "") { ctx ->
-                    if (ctx.style.scrollCodeBlocks && ctx.preFormattedText && el.isScrollableCodeBlock(ctx)) {
+                    if (ctx.preFormattedText && el.isScrollableCodeBlock(ctx)) {
                         appendScrollableCodeBlock(el, ctx, resultMeta)
                         PreviousRenderedInfo()
                     } else {
