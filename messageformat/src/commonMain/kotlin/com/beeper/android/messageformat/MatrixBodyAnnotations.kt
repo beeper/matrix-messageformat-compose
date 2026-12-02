@@ -1,6 +1,7 @@
 package com.beeper.android.messageformat
 
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
 
 /**
  * String annotation tag names that are applied in the first processing pass,
@@ -52,6 +53,30 @@ data class ListItemAttributes(
     val depth: Int,
     val bullet: String? = null,
 )
+
+/** The innermost indented block (block quote or list item) around a heading or details tag. */
+@Serializable
+data class BlockIndention(
+    val tag: String,
+    val depth: Int,
+    val bullet: String? = null,
+)
+
+@Serializable
+data class HeadingAttributes(
+    /** The HTML tag, h1 to h6. */
+    val tag: String,
+    val indention: BlockIndention? = null,
+)
+
+@Serializable
+data class DetailsAttributes(
+    val revealId: Int,
+    val indention: BlockIndention? = null,
+)
+
+internal fun String.toDetailsAttributesOrNull(): DetailsAttributes? =
+    runCatching { Json.decodeFromString<DetailsAttributes>(this) }.getOrNull()
 
 /** Holders of parsed matrix.to links. */
 @Serializable

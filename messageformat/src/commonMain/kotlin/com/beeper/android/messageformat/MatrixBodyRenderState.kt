@@ -91,7 +91,7 @@ private fun AnnotatedString.applyFormatRenderState(expandedItems: Set<Int>): Ann
     return buildAnnotatedString {
         var index = 0
         for (range in detailContents) {
-            if (range.item.toIntOrNull() in expandedItems) {
+            if (range.item.toDetailsAttributesOrNull()?.revealId in expandedItems) {
                 continue
             }
             if (index > range.start) {

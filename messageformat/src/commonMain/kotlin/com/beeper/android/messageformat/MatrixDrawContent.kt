@@ -123,21 +123,21 @@ fun matrixFormatOnTextRenderResult(
     }
     // Find details tags spans
     val fullDetailsSummaries = text.mapAnnotationsIfSet(style.drawBehindDetailsSummary, MatrixBodyAnnotations.DETAILS_SUMMARY) { annotation ->
-        annotation.item.toIntOrNull()?.let { revealId ->
+        annotation.item.toDetailsAttributesOrNull()?.revealId?.let { revealId ->
             layoutResult.blockBoundingBox(annotation.start, annotation.end)?.let { rect ->
                 Pair(revealId, rect)
             }
         }
     }
     val detailsSummariesFirstLines = text.mapAnnotationsIfSet(style.drawBehindDetailsSummaryFirstLine, MatrixBodyAnnotations.DETAILS_SUMMARY) { annotation ->
-        annotation.item.toIntOrNull()?.let { revealId ->
+        annotation.item.toDetailsAttributesOrNull()?.revealId?.let { revealId ->
             layoutResult.perLineBoundingBoxesForRange(annotation.start, annotation.end).firstOrNull()?.let { rect ->
                 Pair(revealId, rect)
             }
         }
     }
     val detailsContents = text.mapAnnotationsIfSet(style.drawBehindDetailsContent, MatrixBodyAnnotations.DETAILS_CONTENT) { annotation ->
-        annotation.item.toIntOrNull()?.let { revealId ->
+        annotation.item.toDetailsAttributesOrNull()?.revealId?.let { revealId ->
             layoutResult.blockBoundingBox(annotation.start, annotation.end)?.let { rect ->
                 Pair(revealId, rect)
             }
