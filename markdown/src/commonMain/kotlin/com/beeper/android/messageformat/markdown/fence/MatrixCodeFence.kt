@@ -26,6 +26,13 @@ internal object MatrixCodeFence {
         return trimmed.length - delimiter.length
     }
 
+    /** Length of the run of [fenceChar] that [line] ends with, so the longest delimiter of it the line closes. */
+    fun closingRunLength(line: CharSequence, fenceChar: Char): Int {
+        val end = line.indexOfLast { !it.isWhitespace() } + 1
+        val start = (end - 1 downTo 0).firstOrNull { line[it] != fenceChar }?.plus(1) ?: 0
+        return end - start
+    }
+
     private fun isClosingFenceLine(line: CharSequence, delimiter: String): Boolean {
         val indented = line.take(3).takeWhile { it == ' ' }.length
         val fenceEnd = (indented until line.length).firstOrNull { line[it] != delimiter[0] } ?: line.length

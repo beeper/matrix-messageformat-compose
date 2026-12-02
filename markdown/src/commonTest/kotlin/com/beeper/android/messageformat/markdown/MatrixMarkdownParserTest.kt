@@ -3,6 +3,8 @@ package com.beeper.android.messageformat.markdown
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
+import kotlin.time.Duration.Companion.seconds
+import kotlin.time.measureTime
 
 class MatrixMarkdownParserTest {
 
@@ -35,6 +37,26 @@ class MatrixMarkdownParserTest {
         assertEquals("_~hello there :)~", html("_~hello there :)~"))
         assertEquals("~one two~", html("~one two~"))
         assertEquals("a ~~~one two~~~", html("a ~~~one two~~~"))
+    }
+
+    @Test
+    fun fencesCloseOnlyWithAtLeastTheirDelimiter() {
+        assertEquals("<p>~~~a b</p><pre><code>code\n</code></pre>", html("~~~a b\n```\ncode\n```"))
+        assertEquals("````<br>x<br>```", html("````\nx\n```"))
+        assertEquals("<pre><code>x\n</code></pre>", html("```\nx\n````"))
+        assertEquals(
+            "<ul><li><pre><code>x\n</code></pre></li></ul><p>```<br>y</p>",
+            html("- ```\n  x\n  ```\n```\ny"),
+        )
+    }
+
+    @Test
+    fun unclosedFencesParseInLinearTime() {
+        listOf("```x y\n", "> ```x y\n", "```x y\n> ```x y\n").forEach { line ->
+            val markdown = line.repeat(20_000)
+            val duration = measureTime { MatrixMarkdownParser(MarkdownFeature.ALL).annotateSource(markdown) }
+            assertTrue(duration < 2.seconds, "took $duration")
+        }
     }
 
     @Test

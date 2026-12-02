@@ -1,5 +1,6 @@
 package com.beeper.android.messageformat.markdown.fence
 
+import com.beeper.android.messageformat.markdown.MatrixMarkdownConstraints
 import org.intellij.markdown.MarkdownTokenTypes
 import org.intellij.markdown.parser.LookaheadText
 import org.intellij.markdown.parser.MarkerProcessor
@@ -37,20 +38,60 @@ internal class MatrixCodeFenceProvider : MarkerBlockProvider<MarkerProcessor.Sta
         return opening
     }
 
+    /**
+     * Scans of the text being parsed (a provider lives for one parse), by the constraints they continue.
+     * Later openings under the same constraints reuse them instead of each rescanning the rest of the text.
+     */
+    private val closingRuns = HashMap<Any, ClosingRuns>()
+
     private fun hasClosingFence(
         pos: LookaheadText.Position,
         constraints: MarkdownConstraints,
         delimiter: String,
     ): Boolean {
-        var current = pos.nextLinePosition()
-        while (current != null) {
-            val lineConstraints = constraints.applyToNextLine(current)
-            if (!lineConstraints.extendsPrev(constraints)) return false
-            val line = lineConstraints.eatItselfFromString(current.currentLine)
-            if (MatrixCodeFence.closingContentLength(line, delimiter) != null) return true
-            current = current.nextLinePosition()
+        val next = pos.nextLinePosition() ?: return false
+        val key = (constraints as MatrixMarkdownConstraints).continuationKey
+        val runs = closingRuns[key]?.takeIf { next.offset in it }
+            ?: ClosingRuns.scan(next, constraints).also { closingRuns[key] = it }
+        return runs.longestFrom(next.offset, delimiter[0]) >= delimiter.length
+    }
+
+    /** For each line until [constraints] end, the longest closing fence of each kind on that line or after it. */
+    private class ClosingRuns(
+        private val lineOffsets: IntArray,
+        private val backticks: IntArray,
+        private val tildes: IntArray,
+    ) {
+        operator fun contains(lineOffset: Int): Boolean = lineOffsets.binarySearch(lineOffset) >= 0
+
+        fun longestFrom(lineOffset: Int, fenceChar: Char): Int {
+            val index = lineOffsets.binarySearch(lineOffset)
+            if (index < 0) return 0
+            return if (fenceChar == '`') backticks[index] else tildes[index]
         }
-        return false
+
+        companion object {
+            fun scan(first: LookaheadText.Position, constraints: MarkdownConstraints): ClosingRuns {
+                val lineOffsets = ArrayList<Int>()
+                val backticks = ArrayList<Int>()
+                val tildes = ArrayList<Int>()
+                var current: LookaheadText.Position? = first
+                while (current != null) {
+                    val lineConstraints = constraints.applyToNextLine(current)
+                    if (!lineConstraints.extendsPrev(constraints)) break
+                    val line = lineConstraints.eatItselfFromString(current.currentLine)
+                    lineOffsets += current.offset
+                    backticks += MatrixCodeFence.closingRunLength(line, '`')
+                    tildes += MatrixCodeFence.closingRunLength(line, '~')
+                    current = current.nextLinePosition()
+                }
+                for (i in lineOffsets.size - 2 downTo 0) {
+                    backticks[i] = maxOf(backticks[i], backticks[i + 1])
+                    tildes[i] = maxOf(tildes[i], tildes[i + 1])
+                }
+                return ClosingRuns(lineOffsets.toIntArray(), backticks.toIntArray(), tildes.toIntArray())
+            }
+        }
     }
 
     private fun addOpeningNodes(
