@@ -387,4 +387,4 @@ internal class DrawPositionMeasurer(
 
 // The line of the last character, since [end] itself may begin a line that maxLines left out of the layout
 private fun TextLayoutResult.lastNonEmptyLineForRange(firstLine: Int, end: Int): Int =
-    maxOf(firstLine, getLineForOffset(end - 1))
+    maxOf(firstLine, getLineForOffset(maxOf(end - 1, 0)))
