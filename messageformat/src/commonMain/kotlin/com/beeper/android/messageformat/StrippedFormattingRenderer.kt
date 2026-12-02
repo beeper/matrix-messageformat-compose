@@ -82,6 +82,8 @@ object StrippedFormattingRenderer {
             .applyStyle(parseResult, MatrixFormatInteractionState(parseResult.expandableItems, mutableStateOf(emptySet())))
             .stripDetailsContent()
             .ensureParagraphItemNewlines()
+            // Spoilers are redacted first, because replaced images lose the enclosing spoiler annotation.
+            .stripMatrixSpoilers(spoilerReplacement)
             .let {
                 if (inlineImageReplacement != null) {
                     it.replaceInlineImages(parseResult.inlineImages, inlineImageReplacement)
@@ -89,7 +91,6 @@ object StrippedFormattingRenderer {
                     it
                 }
             }
-            .stripMatrixSpoilers(spoilerReplacement)
     }
 
     fun AnnotatedString.stripMatrixSpoilers(
