@@ -6,7 +6,7 @@ package com.beeper.android.messageformat.markdown.fence
  */
 internal object MatrixCodeFence {
 
-    private val OPENING_REGEX = Regex("^ {0,3}(~~~+|```+)([^`]*)$")
+    private val OPENING_REGEX = Regex("^ {0,3}(~{3,}+|`{3,}+)([^`]*)$")
     private val LANGUAGE_REGEX = Regex("^[A-Za-z0-9_+#.-]+$")
 
     class Opening(val delimiter: String, val delimiterEnd: Int, val info: String) {
