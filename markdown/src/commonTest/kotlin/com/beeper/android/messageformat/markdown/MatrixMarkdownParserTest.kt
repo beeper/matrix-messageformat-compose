@@ -148,4 +148,16 @@ class MatrixMarkdownParserTest {
         val output = html(markdown)
         assertTrue(output.length < markdown.length * 20, "output length ${output.length}")
     }
+
+    @Test
+    fun characterReferencesBeyondUnicodeStayLiteralInLinks() {
+        listOf("&#x80000000;", "&#xFFFFFFFF;", "&#99999999;").forEach { reference ->
+            val escaped = "&amp;" + reference.substring(1)
+            assertEquals("<a href=\"https://a.b/$escaped\" title=\"$escaped\">x</a>", html("[x](https://a.b/$reference \"$reference\")"))
+            assertEquals("<a href=\"https://a.b/$escaped\">https://a.b/$escaped</a>", html("<https://a.b/$reference>"))
+            assertTrue(html("![x](mxc://a.b/c \"$reference\")").contains("title=\"$escaped\""))
+            assertTrue(html("[a]: https://a.b/$reference\n\n[a]").isNotEmpty())
+            MatrixMarkdownParser(MarkdownFeature.ALL).annotateSource("[x](https://a.b/$reference) <https://a.b/$reference>")
+        }
+    }
 }

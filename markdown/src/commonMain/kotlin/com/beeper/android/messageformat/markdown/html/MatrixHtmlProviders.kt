@@ -70,6 +70,27 @@ private const val LINE_BREAK = "<br>"
 internal fun escapeHtml(text: CharSequence): String =
     EntityConverter.replaceEntities(text, processEntities = false, processEscapes = false)
 
+private val NUMERIC_CHARACTER_REFERENCE_REGEX = Regex("&#(?:[xX]([0-9a-fA-F]{1,8})|([0-9]{1,8}));")
+
+/** Keeps references to code points beyond Unicode as literal text, since [EntityConverter] can't decode them. */
+private fun escapeInvalidCharacterReferences(text: CharSequence): CharSequence {
+    if (!text.contains("&#")) return text
+    return NUMERIC_CHARACTER_REFERENCE_REGEX.replace(text) { match ->
+        val (hex, decimal) = match.destructured
+        val codePoint = if (hex.isNotEmpty()) hex.toLong(16) else decimal.toLong()
+        if (codePoint > Character.MAX_CODE_POINT) "&amp;${match.value.substring(1)}" else match.value
+    }
+}
+
+internal fun decodeEntities(text: CharSequence): String =
+    EntityConverter.replaceEntities(escapeInvalidCharacterReferences(text), processEntities = true, processEscapes = false)
+
+internal fun normalizeLinkDestination(destination: CharSequence, processEscapes: Boolean): CharSequence =
+    LinkMap.normalizeDestination(escapeInvalidCharacterReferences(destination), processEscapes)
+
+internal fun normalizeLinkTitle(title: CharSequence): CharSequence =
+    LinkMap.normalizeTitle(escapeInvalidCharacterReferences(title))
+
 /** Renders inline children with newlines as `<br>`, dropping continuation indentation and surrounding whitespace. */
 private class InlineRenderer(
     private val blockQuoteMarkersAreSyntax: Boolean,
@@ -254,6 +275,17 @@ private class InlineLinkProvider(
     private val inline: InlineRenderer,
     private val sentEntityText: (CharSequence) -> CharSequence,
 ) : InlineLinkGeneratingProvider(baseURI = null) {
+    override fun getRenderInfo(text: String, node: ASTNode): LinkGeneratingProvider.RenderInfo? {
+        val label = node.findChildOfType(MarkdownElementTypes.LINK_TEXT) ?: return null
+        return LinkGeneratingProvider.RenderInfo(
+            label = label,
+            destination = node.findChildOfType(MarkdownElementTypes.LINK_DESTINATION)?.getTextInNode(text)
+                ?.let { normalizeLinkDestination(it, true) } ?: "",
+            title = node.findChildOfType(MarkdownElementTypes.LINK_TITLE)?.getTextInNode(text)
+                ?.let { normalizeLinkTitle(it) },
+        )
+    }
+
     override fun renderLink(
         visitor: HtmlGenerator.HtmlGeneratingVisitor,
         text: String,
@@ -272,14 +304,10 @@ private object AutolinkProvider : GeneratingProvider {
     override fun processNode(visitor: HtmlGenerator.HtmlGeneratingVisitor, text: String, node: ASTNode) {
         val linkText = node.getTextInNode(text)
         // Decode entities in the label because the href decodes them too, and both should show the same URL
-        val label = EntityConverter.replaceEntities(
-            linkText.subSequence(1, linkText.length - 1),
-            processEntities = true,
-            processEscapes = false,
-        )
+        val label = decodeEntities(linkText.subSequence(1, linkText.length - 1))
         val isEmail = node.findChildOfType(MarkdownTokenTypes.EMAIL_AUTOLINK) != null
         val destination =
-            if (isEmail) "mailto:$label" else makeXssSafeDestination(LinkMap.normalizeDestination(linkText, false))
+            if (isEmail) "mailto:$label" else makeXssSafeDestination(normalizeLinkDestination(linkText, false))
         visitor.consumeTagOpen(node, "a", "href=\"$destination\"")
         visitor.consumeHtml(label)
         visitor.consumeTagClose("a")
@@ -344,9 +372,9 @@ private class ImageProvider(private val sentEntityText: (CharSequence) -> CharSe
         val label = link.findChildOfType(MarkdownElementTypes.LINK_TEXT)?.getTextInNode(text)
             ?.let { it.subSequence(1, it.length - 1) }?.toString() ?: ""
         val source = link.findChildOfType(MarkdownElementTypes.LINK_DESTINATION)?.getTextInNode(text)
-            ?.let { makeXssSafeDestination(LinkMap.normalizeDestination(it, true)) } ?: ""
+            ?.let { makeXssSafeDestination(normalizeLinkDestination(it, true)) } ?: ""
         val title = link.findChildOfType(MarkdownElementTypes.LINK_TITLE)?.getTextInNode(text)
-            ?.let { sentEntityText(LinkMap.normalizeTitle(it)).toString() }
+            ?.let { sentEntityText(normalizeLinkTitle(it)).toString() }
         val escapedLabel = sentEntityText(escapeHtml(label)).toString()
         if (title != null && title.startsWith(EMOTE_TITLE_PREFIX)) {
             // The mautrix convention for custom emotes in markdown: `![:shortcode:](mxc "Emoji: body")`
