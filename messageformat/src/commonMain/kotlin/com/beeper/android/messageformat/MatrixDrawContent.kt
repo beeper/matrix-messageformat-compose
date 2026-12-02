@@ -385,11 +385,6 @@ internal class DrawPositionMeasurer(
     }
 }
 
-private fun TextLayoutResult.lastNonEmptyLineForRange(firstLine: Int, end: Int): Int {
-    val lastLine = getLineForOffset(end)
-    return if (lastLine > firstLine && getLineStart(lastLine) == end) {
-        lastLine - 1
-    } else {
-        lastLine
-    }
-}
+// The line of the last character, since [end] itself may begin a line that maxLines left out of the layout
+private fun TextLayoutResult.lastNonEmptyLineForRange(firstLine: Int, end: Int): Int =
+    maxOf(firstLine, getLineForOffset(maxOf(end - 1, 0)))
