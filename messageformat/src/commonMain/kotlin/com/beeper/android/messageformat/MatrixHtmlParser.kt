@@ -225,7 +225,7 @@ class MatrixHtmlParser(
             while (roomMentionIndex >= 0) {
                 appendPlaintextWithAutoFormat(text.substring(currentIndex, roomMentionIndex), ctx, resultMeta)
                 withAnnotation(MatrixBodyAnnotations.ROOM_MENTION, "") {
-                    append(ctx.style.formatRoomMention())
+                    appendTracked(ctx.style.formatRoomMention(), resultMeta)
                 }
                 currentIndex = roomMentionIndex + MENTION_ROOM.length
                 roomMentionIndex = text.indexOf(MENTION_ROOM, currentIndex)
@@ -540,7 +540,7 @@ class MatrixHtmlParser(
                     // left/right positions (at least on desktop targets), breaking indention of
                     // tables in block quotes or lists, including their quote bar positioning
                     append("\u200B")
-                    appendInlineContent(id, fallback)
+                    appendInlineContentTracked(id, fallback, resultMeta)
                 }
                 resultMeta.inlineTables[id] = tableInfo
                 PreviousRenderedInfo(nextShouldTrimBlank = true, hasImplicitNewline = true)
@@ -672,7 +672,7 @@ class MatrixHtmlParser(
                         bullet = bullet,
                     )
                     withAnnotation(innerCtx, annotation, Json.encodeToString(attributes)) { innerCtx ->
-                        append(bullet)
+                        appendTracked(bullet, resultMeta)
                         appendNodes(el.childNodes(), innerCtx, resultMeta)
                             ?: PreviousRenderedInfo(nextShouldTrimBlank = true)
                     }
@@ -699,7 +699,7 @@ class MatrixHtmlParser(
                     )
                     val start = length
                     // Actual inline content
-                    appendInlineContent(id, ctx.style.formatInlineImageFallback(inlineImageInfo))
+                    appendInlineContentTracked(id, ctx.style.formatInlineImageFallback(inlineImageInfo), resultMeta)
                     resultMeta.inlineImages[id] = inlineImageInfo
                     // Allow easy lookup of all inline content via string annotations
                     addStringAnnotation(MatrixBodyAnnotations.INLINE_IMAGE, id, start, length)
@@ -735,7 +735,7 @@ class MatrixHtmlParser(
                             }
                         }
                         withAnnotation(ctx, MatrixBodyAnnotations.DETAILS_SUMMARY, revealId.toString()) { ctx ->
-                            append(ctx.style.detailsSummaryIndicatorPlaceholder)
+                            appendTracked(ctx.style.detailsSummaryIndicatorPlaceholder, resultMeta)
                             innerPrevRenderInfo = appendNodes(listOf(summary), ctx, resultMeta, innerPrevRenderInfo)
                             innerPrevRenderInfo ?: PreviousRenderedInfo()
                         }
@@ -841,6 +841,11 @@ class MatrixHtmlParser(
     private fun Builder.appendTracked(text: String, resultMeta: RenderResultMeta) {
         append(text)
         if (text.endsWith('\n')) resultMeta.newlineEnd = length
+    }
+
+    private fun Builder.appendInlineContentTracked(id: String, alternateText: String, resultMeta: RenderResultMeta) {
+        appendInlineContent(id, alternateText)
+        if (alternateText.endsWith('\n')) resultMeta.newlineEnd = length
     }
 
     private fun Builder.appendTracked(text: AnnotatedString, resultMeta: RenderResultMeta) {

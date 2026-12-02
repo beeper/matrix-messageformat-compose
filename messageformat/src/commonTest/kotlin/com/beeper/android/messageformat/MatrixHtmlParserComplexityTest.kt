@@ -35,4 +35,20 @@ class MatrixHtmlParserComplexityTest {
         assertFast { parser.parseHtml("<pre>a</pre>".repeat(50_000), style, allowRoomMention = false) }
         assertFast { parser.parseHtml("a<p>b</p>".repeat(50_000), style, allowRoomMention = false) }
     }
+
+    @Test
+    fun styleTextEndingInNewlineCountsAsSeparation() {
+        val newlineStyle = MatrixBodyPreFormatStyle(
+            formatTableFallback = { "table\n" },
+            formatInlineImageFallback = { "image\n" },
+        )
+        assertEquals(
+            "\u200Btable\n\u00A0\n",
+            parser.parseHtml("<table><tr><td>a</td></tr></table><hr>", newlineStyle, allowRoomMention = false).text.text,
+        )
+        assertEquals(
+            "image\n\u00A0\n",
+            parser.parseHtml("<img src=\"mxc://example.org/a\"><hr>", newlineStyle, allowRoomMention = false).text.text,
+        )
+    }
 }
