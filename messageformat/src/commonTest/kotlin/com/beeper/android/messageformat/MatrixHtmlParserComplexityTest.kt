@@ -28,4 +28,11 @@ class MatrixHtmlParserComplexityTest {
         assertFast { parser.parseHtml("a$tabs", style, allowRoomMention = false) }
         assertFast { parser.parsePlaintext("a$tabs", style, allowRoomMention = false) }
     }
+
+    @Test
+    fun manyBlockElementsAreLinear() {
+        assertFast { parser.parseHtml("<hr>".repeat(50_000), style, allowRoomMention = false) }
+        assertFast { parser.parseHtml("<pre>a</pre>".repeat(50_000), style, allowRoomMention = false) }
+        assertFast { parser.parseHtml("a<p>b</p>".repeat(50_000), style, allowRoomMention = false) }
+    }
 }
