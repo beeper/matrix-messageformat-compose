@@ -13,7 +13,6 @@ import androidx.compose.ui.text.withAnnotation
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.em
 import co.touchlab.kermit.Logger
-import com.googlecode.htmlcompressor.compressor.HtmlCompressor
 import kotlinx.collections.immutable.toPersistentMap
 import kotlinx.collections.immutable.toPersistentSet
 import kotlinx.serialization.json.Json
@@ -38,7 +37,6 @@ class MatrixHtmlParser(
     private val newlineDbg: Boolean = false,
 ) {
     private val log = Logger.withTag("MatrixBodyParser")
-    private val htmlCompressor = HtmlCompressor()
 
     // Note, some fields in here may actually mutable (mostly for numbered lists)
     private data class RenderContext(
@@ -98,16 +96,7 @@ class MatrixHtmlParser(
     ): MatrixBodyParseResult {
         val ts = System.currentTimeMillis()
         if (input.isBlank()) return MatrixBodyParseResult(AnnotatedString(""))
-        val compressed = try {
-            htmlCompressor.compress(input)
-        } catch (e: Exception) {
-            log.w("Failed to compress HTML, parsing it as is", e)
-            input
-        }
-            .replace("<br> ", "<br>")
-            .replace("<br/> ", "<br/>")
-            .replace("<p> ", "<p>")
-        val doc = Jsoup.parseBodyFragment(compressed)
+        val doc = Jsoup.parseBodyFragment(input.trim())
         val jsoupTs = System.currentTimeMillis()
         return parseHtml(doc, style, allowRoomMention).also {
             if (VERBOSE_DBG) {
