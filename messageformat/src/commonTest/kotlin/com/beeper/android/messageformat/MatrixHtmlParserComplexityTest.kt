@@ -1,0 +1,31 @@
+package com.beeper.android.messageformat
+
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertTrue
+import kotlin.time.Duration.Companion.seconds
+import kotlin.time.measureTime
+
+class MatrixHtmlParserComplexityTest {
+    private val parser = MatrixHtmlParser()
+    private val style = MatrixBodyPreFormatStyle()
+
+    private fun assertFast(block: () -> Unit) {
+        val duration = measureTime(block)
+        assertTrue(duration < 2.seconds, "took $duration")
+    }
+
+    @Test
+    fun tabsInCodeBlockAlignToColumns() {
+        val result = parser.parseHtml("<pre><code>a\tb\nabc\tc\n\td</code></pre>", style, allowRoomMention = false)
+        assertEquals("a       b\nabc     c\n        d", result.text.text)
+    }
+
+    @Test
+    fun manyTabsAreLinear() {
+        val tabs = "\t".repeat(60_000)
+        assertFast { parser.parseHtml("<pre><code>$tabs</code></pre>", style, allowRoomMention = false) }
+        assertFast { parser.parseHtml("a$tabs", style, allowRoomMention = false) }
+        assertFast { parser.parsePlaintext("a$tabs", style, allowRoomMention = false) }
+    }
+}

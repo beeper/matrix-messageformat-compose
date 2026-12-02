@@ -224,31 +224,25 @@ class MatrixHtmlParser(
         }
     }
 
-    private fun Builder.applyTabFormat(source: String, ctx: RenderContext): String {
-        return if (ctx.style.formatTab != null) {
-            val initialOffsetInLine = toString().lastIndexOf('\n') + 1
-            buildString innerBuilder@{
-                var currentSourceIndex = 0
-                var tabSourceIndex = source.indexOf('\t')
-                while (tabSourceIndex >= 0) {
-                    this@innerBuilder.append(source.substring(currentSourceIndex, tabSourceIndex))
-                    // Was the last newline before or in this current text source?
-                    val indexInLine = this@innerBuilder.toString().lastIndexOf('\n').takeIf { it >= 0 }?.let {
-                        this@innerBuilder.length - it - 1
-                    } ?: (initialOffsetInLine + this@innerBuilder.length)
-                    this@innerBuilder.append(
-                        ctx.style.formatTab(
-                            ctx.currentAnnotationTags,
-                            indexInLine
-                        )
-                    )
-                    currentSourceIndex = tabSourceIndex + 1
-                    tabSourceIndex = source.indexOf('\t', currentSourceIndex)
-                }
-                this@innerBuilder.append(source.substring(currentSourceIndex, source.length))
+    private fun applyTabFormat(source: String, ctx: RenderContext): String {
+        val formatTab = ctx.style.formatTab ?: return source
+        if ('\t' !in source) return source
+        return buildString {
+            var lineStart = 0
+            fun appendTracked(text: CharSequence) {
+                val newline = text.lastIndexOf('\n')
+                if (newline >= 0) lineStart = length + newline + 1
+                append(text)
             }
-        } else {
-            source
+            var currentSourceIndex = 0
+            var tabSourceIndex = source.indexOf('\t')
+            while (tabSourceIndex >= 0) {
+                appendTracked(source.substring(currentSourceIndex, tabSourceIndex))
+                appendTracked(formatTab(ctx.currentAnnotationTags, length - lineStart))
+                currentSourceIndex = tabSourceIndex + 1
+                tabSourceIndex = source.indexOf('\t', currentSourceIndex)
+            }
+            append(source, currentSourceIndex, source.length)
         }
     }
 
