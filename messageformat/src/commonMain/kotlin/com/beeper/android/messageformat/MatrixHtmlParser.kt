@@ -98,7 +98,12 @@ class MatrixHtmlParser(
     ): MatrixBodyParseResult {
         val ts = System.currentTimeMillis()
         if (input.isBlank()) return MatrixBodyParseResult(AnnotatedString(""))
-        val compressed = htmlCompressor.compress(input)
+        val compressed = try {
+            htmlCompressor.compress(input)
+        } catch (e: Exception) {
+            log.w("Failed to compress HTML, parsing it as is", e)
+            input
+        }
             .replace("<br> ", "<br>")
             .replace("<br/> ", "<br/>")
             .replace("<p> ", "<p>")
