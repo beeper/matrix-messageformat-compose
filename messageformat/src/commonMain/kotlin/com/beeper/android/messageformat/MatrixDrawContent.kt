@@ -123,24 +123,36 @@ fun matrixFormatOnTextRenderResult(
     }
     // Find details tags spans
     val fullDetailsSummaries = text.mapAnnotationsIfSet(style.drawBehindDetailsSummary, MatrixBodyAnnotations.DETAILS_SUMMARY) { annotation ->
-        annotation.item.toIntOrNull()?.let { revealId ->
-            layoutResult.blockBoundingBox(annotation.start, annotation.end)?.let { rect ->
-                Pair(revealId, rect)
-            }
+        val revealId = try {
+            Json.decodeFromString<DetailsAttributes>(annotation.item).revealId
+        } catch (e: Exception) {
+            Logger.withTag("MatrixBodyDrawBehind").e("Details data parsing error", e)
+            return@mapAnnotationsIfSet null
+        }
+        layoutResult.blockBoundingBox(annotation.start, annotation.end)?.let { rect ->
+            Pair(revealId, rect)
         }
     }
     val detailsSummariesFirstLines = text.mapAnnotationsIfSet(style.drawBehindDetailsSummaryFirstLine, MatrixBodyAnnotations.DETAILS_SUMMARY) { annotation ->
-        annotation.item.toIntOrNull()?.let { revealId ->
-            layoutResult.perLineBoundingBoxesForRange(annotation.start, annotation.end).firstOrNull()?.let { rect ->
-                Pair(revealId, rect)
-            }
+        val revealId = try {
+            Json.decodeFromString<DetailsAttributes>(annotation.item).revealId
+        } catch (e: Exception) {
+            Logger.withTag("MatrixBodyDrawBehind").e("Details data parsing error", e)
+            return@mapAnnotationsIfSet null
+        }
+        layoutResult.perLineBoundingBoxesForRange(annotation.start, annotation.end).firstOrNull()?.let { rect ->
+            Pair(revealId, rect)
         }
     }
     val detailsContents = text.mapAnnotationsIfSet(style.drawBehindDetailsContent, MatrixBodyAnnotations.DETAILS_CONTENT) { annotation ->
-        annotation.item.toIntOrNull()?.let { revealId ->
-            layoutResult.blockBoundingBox(annotation.start, annotation.end)?.let { rect ->
-                Pair(revealId, rect)
-            }
+        val revealId = try {
+            Json.decodeFromString<DetailsAttributes>(annotation.item).revealId
+        } catch (e: Exception) {
+            Logger.withTag("MatrixBodyDrawBehind").e("Details data parsing error", e)
+            return@mapAnnotationsIfSet null
+        }
+        layoutResult.blockBoundingBox(annotation.start, annotation.end)?.let { rect ->
+            Pair(revealId, rect)
         }
     }
     val horizontalRules = text.flatMapAnnotationsIfSet(style.drawBehindHorizontalRule, MatrixBodyAnnotations.HORIZONTAL_RULE) { annotation ->

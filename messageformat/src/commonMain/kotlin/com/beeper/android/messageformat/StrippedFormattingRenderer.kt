@@ -9,7 +9,7 @@ import co.touchlab.kermit.Logger
 import kotlinx.serialization.json.Json
 
 open class MatrixBodyToPlaintextFormatter : MatrixBodyStyledFormatter() {
-    override fun formatHeading(tag: String, context: FormatContext) = listOf(ParagraphStyle())
+    override fun formatHeading(attributes: HeadingAttributes, context: FormatContext) = listOf(ParagraphStyle())
     override fun formatSpan(attributes: SpanAttributes, context: FormatContext) = null
     override fun formatInlineCode(context: FormatContext) = null
     override fun formatCodeBlock(context: FormatContext) = null
@@ -23,8 +23,8 @@ open class MatrixBodyToPlaintextFormatter : MatrixBodyStyledFormatter() {
     override fun formatOrderedListItem(attributes: ListItemAttributes, context: FormatContext) = listOf(ParagraphStyle())
     override fun formatTable(depth: Int, context: FormatContext) = listOf(ParagraphStyle())
     override fun tableIndention(depth: Int): TextUnit = 0.sp
-    override fun formatDetailsSummary(revealId: Int, context: FormatContext) = listOf(ParagraphStyle())
-    override fun formatDetailsContent(revealId: Int, context: FormatContext) = listOf(ParagraphStyle())
+    override fun formatDetailsSummary(attributes: DetailsAttributes, context: FormatContext) = listOf(ParagraphStyle())
+    override fun formatDetailsContent(attributes: DetailsAttributes, context: FormatContext) = listOf(ParagraphStyle())
 }
 
 object StrippedFormattingRenderer {

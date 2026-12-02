@@ -60,6 +60,7 @@ class MatrixHtmlParser(
         val currentAnnotationTags: List<String> = emptyList(),
         val tableDepth: Int = 0,
         val elementDepth: Int = 0,
+        val indention: BlockIndention? = null,
     ) {
         val shouldIgnoreWhitespace: Boolean
             get() = !preFormattedText && (unorderedListScope != null || orderedListScope != null)
@@ -279,7 +280,8 @@ class MatrixHtmlParser(
         resultMeta: RenderResultMeta,
     ): PreviousRenderedInfo {
         // No need to add additional newlines when adding a paragraph style!
-        withAnnotation(ctx, MatrixBodyAnnotations.HEADING, el.normalName()) { ctx ->
+        val attributes = HeadingAttributes(tag = el.normalName(), indention = ctx.indention)
+        withAnnotation(ctx, MatrixBodyAnnotations.HEADING, Json.encodeToString(attributes)) { ctx ->
             appendNodes(el.childNodes(), ctx, resultMeta) ?: PreviousRenderedInfo(nextShouldTrimBlank = true)
         }
         return PreviousRenderedInfo(nextShouldTrimBlank = true)
@@ -495,7 +497,10 @@ class MatrixHtmlParser(
             }
             "blockquote" -> {
                 val blockDepth = ctx.indentedBlockDepth + 1
-                val innerCtx = ctx.copy(indentedBlockDepth = blockDepth)
+                val innerCtx = ctx.copy(
+                    indentedBlockDepth = blockDepth,
+                    indention = BlockIndention(MatrixBodyAnnotations.BLOCK_QUOTE, blockDepth),
+                )
                 withAnnotation(innerCtx, MatrixBodyAnnotations.BLOCK_QUOTE, blockDepth.toString()) { innerCtx ->
                     appendNodes(el.childNodes(), innerCtx, resultMeta) ?: PreviousRenderedInfo(nextShouldTrimBlank = true)
                 }
@@ -671,7 +676,12 @@ class MatrixHtmlParser(
                         depth = ctx.indentedBlockDepth,
                         bullet = bullet,
                     )
-                    withAnnotation(innerCtx, annotation, Json.encodeToString(attributes)) { innerCtx ->
+                    val itemCtx = if (attributes.depth > 0) {
+                        innerCtx.copy(indention = BlockIndention(annotation, attributes.depth, bullet))
+                    } else {
+                        innerCtx
+                    }
+                    withAnnotation(itemCtx, annotation, Json.encodeToString(attributes)) { innerCtx ->
                         appendTracked(bullet, resultMeta)
                         appendNodes(el.childNodes(), innerCtx, resultMeta)
                             ?: PreviousRenderedInfo(nextShouldTrimBlank = true)
@@ -727,14 +737,15 @@ class MatrixHtmlParser(
                     } else {
                         val revealId = length
                         resultMeta.expandableItems.add(revealId)
+                        val detailsAttributes = Json.encodeToString(DetailsAttributes(revealId, ctx.indention))
                         var innerPrevRenderInfo: PreviousRenderedInfo? = previousRenderedInfo
                         if (preSummary.isNotEmpty()) {
-                            withAnnotation(ctx, MatrixBodyAnnotations.DETAILS_CONTENT, revealId.toString()) { ctx ->
+                            withAnnotation(ctx, MatrixBodyAnnotations.DETAILS_CONTENT, detailsAttributes) { ctx ->
                                 innerPrevRenderInfo = appendNodes(preSummary, ctx, resultMeta, innerPrevRenderInfo)
                                 innerPrevRenderInfo ?: PreviousRenderedInfo()
                             }
                         }
-                        withAnnotation(ctx, MatrixBodyAnnotations.DETAILS_SUMMARY, revealId.toString()) { ctx ->
+                        withAnnotation(ctx, MatrixBodyAnnotations.DETAILS_SUMMARY, detailsAttributes) { ctx ->
                             appendTracked(ctx.style.detailsSummaryIndicatorPlaceholder, resultMeta)
                             innerPrevRenderInfo = appendNodes(listOf(summary), ctx, resultMeta, innerPrevRenderInfo)
                             innerPrevRenderInfo ?: PreviousRenderedInfo()
@@ -742,7 +753,7 @@ class MatrixHtmlParser(
                         // Details summary is commonly handled via paragraph style, so trim blanks
                         innerPrevRenderInfo = PreviousRenderedInfo(nextShouldTrimBlank = true)
                         if (postSummary.isNotEmpty()) {
-                            withAnnotation(ctx, MatrixBodyAnnotations.DETAILS_CONTENT, revealId.toString()) { ctx ->
+                            withAnnotation(ctx, MatrixBodyAnnotations.DETAILS_CONTENT, detailsAttributes) { ctx ->
                                 innerPrevRenderInfo = appendNodes(postSummary, ctx, resultMeta, innerPrevRenderInfo)
                                 innerPrevRenderInfo ?: PreviousRenderedInfo()
                             }

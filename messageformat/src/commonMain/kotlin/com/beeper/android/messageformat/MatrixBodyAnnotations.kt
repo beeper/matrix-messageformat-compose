@@ -53,6 +53,27 @@ data class ListItemAttributes(
     val bullet: String? = null,
 )
 
+/** The innermost indented block (block quote or list item) around a heading or details tag. */
+@Serializable
+data class BlockIndention(
+    val tag: String,
+    val depth: Int,
+    val bullet: String? = null,
+)
+
+@Serializable
+data class HeadingAttributes(
+    /** The HTML tag, h1 to h6. */
+    val tag: String,
+    val indention: BlockIndention? = null,
+)
+
+@Serializable
+data class DetailsAttributes(
+    val revealId: Int,
+    val indention: BlockIndention? = null,
+)
+
 /** Holders of parsed matrix.to links. */
 @Serializable
 sealed interface MatrixToLink {

@@ -11,6 +11,7 @@ import com.beeper.android.messageformat.MatrixBodyAnnotations
 import com.beeper.android.messageformat.MatrixBodyParseResult
 import com.beeper.android.messageformat.MatrixBodyPreFormatStyle
 import com.beeper.android.messageformat.addAutoLinkAnnotations
+import com.beeper.android.messageformat.HeadingAttributes
 import com.beeper.android.messageformat.SpanAttributes
 import com.beeper.android.messageformat.markdown.html.hasMarkers
 import com.beeper.android.messageformat.markdown.html.normalizeLinkDestination
@@ -147,7 +148,7 @@ internal class MarkdownSourceAnnotator(
             node.children.filter { it.type == MarkdownTokenTypes.ATX_HEADER }.forEach { marker(it, MarkdownFeature.HEADING) }
             val text = node.getTextInNode(source)
             val end = node.startOffset + text.indexOfLast { !it.isWhitespace() } + 1
-            annotate(MatrixBodyAnnotations.HEADING, "h$level", node.startOffset, end)
+            annotate(MatrixBodyAnnotations.HEADING, Json.encodeToString(HeadingAttributes("h$level")), node.startOffset, end)
             node.children.firstOrNull { it.type == MarkdownTokenTypes.ATX_CONTENT }?.let { visitChildren(it.children) }
         }
 
