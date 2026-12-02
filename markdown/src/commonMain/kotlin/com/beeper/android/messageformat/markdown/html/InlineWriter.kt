@@ -87,7 +87,8 @@ internal class InlineWriter(private val markdown: Markdown) {
                     // A delimiter right after closing ones of the same character shares their run
                     val closedRun = closedBefore?.takeIf { run -> run.delimiter == it[0] }
                     val runPrecededBy = if (closedRun == null) before else closedRun.precededBy ?: return@firstOrNull false
-                    fits(it[0], runPrecededBy, outline, after, beforeRunCloses = closedRun != null)
+                    // A spoiler's opening delimiters are followed by its reason
+                    fits(it[0], runPrecededBy, node.reason + outline, after, beforeRunCloses = closedRun != null)
                 }?.let { Triple(it, shareRuns, outline) }
             } ?: continue
             markdown.appendText(leadingPunctuation, context.linkLabel)

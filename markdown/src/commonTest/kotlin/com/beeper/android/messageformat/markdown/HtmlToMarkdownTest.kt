@@ -116,6 +116,7 @@ class HtmlToMarkdownTest {
 
     @Test
     fun spoilersStayHidden() {
+        assertEquals("x<span data-mx-spoiler=\"r\">!!!</span>.", reparsedHtml("x<span data-mx-spoiler=\"r\">!!!</span>."))
         assertEquals("x(<span data-mx-spoiler>a</span>)y", reparsedHtml("x<span data-mx-spoiler>(a)</span>y"))
         // Pipes next to the spoiler delimiters can't stay inside of them
         assertEquals("|<span data-mx-spoiler>secret</span>|", reparsedHtml("<span data-mx-spoiler>|secret|</span>"))
