@@ -285,7 +285,8 @@ internal class DrawPositionMeasurer(
     private val visibleEnd = (layout.lineCount - 1).let { lastLine ->
         layout.getLineEnd(lastLine, visibleEnd = layout.isLineEllipsized(lastLine))
     }
-    private val runsByLine = HashMap<Int, List<DirectionRun>>()
+    // Text direction per visible character, queried from the layout on first use
+    private val directions by lazy(LazyThreadSafetyMode.NONE) { arrayOfNulls<ResolvedTextDirection>(visibleEnd) }
 
     fun perLine(start: Int, rangeEnd: Int): List<DrawPosition.InLine> {
         val end = minOf(rangeEnd, visibleEnd)
@@ -302,7 +303,7 @@ internal class DrawPositionMeasurer(
                     // We need to split up different layout directions in the same line to
                     // yield accurate bounding boxes. E.g. force RTL text and have a
                     // "Spoiler <span>alert!</span>", then it will have the exclamation mark split of from the rest...
-                    val runs = directionRuns(line).filter { it.start < endInLine && it.end > startInLine }
+                    val runs = directionRuns(startInLine, endInLine)
                     runs.forEachIndexed { index, run ->
                         if (remainingPositions <= 0) {
                             return@buildList
@@ -354,22 +355,22 @@ internal class DrawPositionMeasurer(
         }
     }
 
-    /** The runs of one text direction in [line], in logical order. */
-    private fun directionRuns(line: Int): List<DirectionRun> = runsByLine.getOrPut(line) {
-        val lineEnd = minOf(layout.getLineEnd(line), visibleEnd)
-        buildList {
-            var runStart = layout.getLineStart(line)
-            while (runStart < lineEnd) {
-                val direction = layout.getBidiRunDirection(runStart)
-                var runEnd = runStart + 1
-                while (runEnd < lineEnd && layout.getBidiRunDirection(runEnd) == direction) {
-                    runEnd++
-                }
-                add(DirectionRun(runStart, runEnd, direction))
-                runStart = runEnd
+    /** The runs of one text direction from [start] to [end] within one line, in logical order. */
+    private fun directionRuns(start: Int, end: Int): List<DirectionRun> = buildList {
+        var runStart = start
+        while (runStart < end) {
+            val direction = direction(runStart)
+            var runEnd = runStart + 1
+            while (runEnd < end && direction(runEnd) == direction) {
+                runEnd++
             }
+            add(DirectionRun(runStart, runEnd, direction))
+            runStart = runEnd
         }
     }
+
+    private fun direction(offset: Int): ResolvedTextDirection =
+        directions[offset] ?: layout.getBidiRunDirection(offset).also { directions[offset] = it }
 
     /** The bounds of the characters from [start] to [end] in [line], which all have [direction]. */
     private fun runRect(line: Int, start: Int, end: Int, direction: ResolvedTextDirection): Rect {
