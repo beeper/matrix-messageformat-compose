@@ -25,7 +25,7 @@ import org.intellij.markdown.parser.MarkdownParser
  */
 class MatrixMarkdownParser(
     features: Set<MarkdownFeature>,
-    preFormatStyle: MatrixBodyPreFormatStyle = MatrixBodyPreFormatStyle(),
+    private val preFormatStyle: MatrixBodyPreFormatStyle = MatrixBodyPreFormatStyle(),
     stripEscapeBackslashes: Boolean = features.isNotEmpty(),
 ) {
 
@@ -58,14 +58,10 @@ class MatrixMarkdownParser(
      * images as entities. Formatting the markdown can't express is dropped, but its text is kept.
      *
      * If [allowRoomMention] is true, each `@room` outside of code becomes a room mention entity, showing the text of
-     * [style]'s `formatRoomMention`, the same as [com.beeper.android.messageformat.MatrixHtmlParser.parseHtml] does.
+     * `formatRoomMention` of this parser's preFormatStyle, the same as [com.beeper.android.messageformat.MatrixHtmlParser.parseHtml] does.
      */
-    fun fromHtml(
-        html: String,
-        style: MatrixBodyPreFormatStyle = MatrixBodyPreFormatStyle(),
-        allowRoomMention: Boolean = false,
-    ): MatrixMarkdownContent =
-        HtmlToMarkdown(flavour, style, allowRoomMention).convert(html)
+    fun fromHtml(html: String, allowRoomMention: Boolean = false): MatrixMarkdownContent =
+        HtmlToMarkdown(flavour, preFormatStyle, allowRoomMention).convert(html)
 
     fun toDraft(markdown: String, entities: List<MatrixInlineEntity> = emptyList()): MatrixFormattedMessageDraft =
         toDraft(MatrixMarkdownContent(markdown, entities))

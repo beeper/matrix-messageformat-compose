@@ -6,6 +6,7 @@ import androidx.compose.runtime.saveable.SaverScope
 import androidx.compose.ui.text.TextRange
 import com.beeper.android.messageformat.markdown.ImagePackSource
 import com.beeper.android.messageformat.markdown.MatrixInlineEntity
+import com.beeper.android.messageformat.markdown.MatrixMarkdownContent
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
@@ -27,6 +28,13 @@ class MatrixMarkdownTextFieldStateTest {
     private fun MatrixMarkdownTextFieldState.assertState(text: String, vararg entities: MatrixInlineEntity) {
         assertEquals(text, this.text.toString())
         assertEquals(entities.toList(), this.entities)
+    }
+
+    @Test
+    fun startsFromContent() {
+        val state = MatrixMarkdownTextFieldState(MatrixMarkdownContent("hi @Alice there", listOf(alice(3, 9))))
+        state.assertState("hi @Alice there", alice(3, 9))
+        assertEquals(TextRange(15), state.selection)
     }
 
     @Test

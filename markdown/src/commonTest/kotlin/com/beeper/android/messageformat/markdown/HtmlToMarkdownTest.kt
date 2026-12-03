@@ -212,7 +212,8 @@ class HtmlToMarkdownTest {
                 "hi @All, **@All** `@room`",
                 listOf(MatrixInlineEntity.RoomMention(3, 7), MatrixInlineEntity.RoomMention(11, 15)),
             ),
-            parser.fromHtml(html, MatrixBodyPreFormatStyle(formatRoomMention = { "@All" }), allowRoomMention = true),
+            MatrixMarkdownParser(MarkdownFeature.ALL, MatrixBodyPreFormatStyle(formatRoomMention = { "@All" }))
+                .fromHtml(html, allowRoomMention = true),
         )
         assertEquals("x<strong>@room</strong>y", parser.toHtml(parser.fromHtml("x<strong>@room</strong>y", allowRoomMention = true)))
         assertEquals(

@@ -1,6 +1,5 @@
 package com.beeper.android.messageformat.markdown
 
-import com.beeper.android.messageformat.MatrixBodyPreFormatStyle
 import com.beeper.android.messageformat.markdown.html.MAX_ELEMENT_DEPTH
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -29,7 +28,7 @@ class HtmlToMarkdownLimitsTest {
 
     /** Converts [html] and uses the result the way the composer and sending do. */
     private fun convertAndUse(html: String, allowRoomMention: Boolean = false) {
-        val content = parser.fromHtml(html, MatrixBodyPreFormatStyle(), allowRoomMention)
+        val content = parser.fromHtml(html, allowRoomMention)
         parser.annotateSource(content)
         parser.toDraft(content)
     }
