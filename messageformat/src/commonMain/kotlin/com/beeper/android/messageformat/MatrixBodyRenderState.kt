@@ -10,6 +10,7 @@ import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.buildAnnotatedString
 import co.touchlab.kermit.Logger
 import kotlinx.collections.immutable.ImmutableList
+import kotlinx.serialization.json.Json
 import kotlin.math.max
 
 class MatrixFormatOnTextRenderResult(
@@ -19,7 +20,8 @@ class MatrixFormatOnTextRenderResult(
     internal val blockQuotes: ImmutableList<Pair<Int, DrawPosition.Block>>,
     internal val inlineCode: ImmutableList<DrawPosition.InLine>,
     internal val blockCode: ImmutableList<DrawPosition.Block>,
-    internal val spans: ImmutableList<Pair<SpanAttributes, DrawPosition.InLine>>,
+    internal val backgroundSpans: ImmutableList<Pair<SpanAttributes, DrawPosition.InLine>>,
+    internal val spoilers: ImmutableList<Pair<SpanAttributes, DrawPosition.InLine>>,
     internal val fullDetailsSummaries: ImmutableList<Pair<Int, DrawPosition.Block>>,
     internal val detailsSummariesFirstLines: ImmutableList<Pair<Int, DrawPosition.InLine>>,
     internal val detailsContents: ImmutableList<Pair<Int, DrawPosition.Block>>,
@@ -91,7 +93,13 @@ private fun AnnotatedString.applyFormatRenderState(expandedItems: Set<Int>): Ann
     return buildAnnotatedString {
         var index = 0
         for (range in detailContents) {
-            if (range.item.toIntOrNull() in expandedItems) {
+            val revealId = try {
+                Json.decodeFromString<DetailsAttributes>(range.item).revealId
+            } catch (e: Exception) {
+                Logger.withTag("MatrixBodyFormatRenderState").e("Details data parsing error", e)
+                null
+            }
+            if (revealId in expandedItems) {
                 continue
             }
             if (index > range.start) {

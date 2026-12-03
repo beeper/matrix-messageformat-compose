@@ -4,9 +4,11 @@ import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
+import com.beeper.android.messageformat.HeadingAttributes
 import com.beeper.android.messageformat.MatrixBodyAnnotations
 import com.beeper.android.messageformat.MatrixBodyParseResult
 import com.beeper.android.messageformat.MatrixBodyPreFormatStyle
+import kotlinx.serialization.json.Json
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -81,7 +83,10 @@ class MarkdownSourceAnnotatorTest {
     @Test
     fun headings() {
         val result = annotate("##  Title  ")
-        assertEquals(listOf("##  Title" to "h2"), result.annotated(MatrixBodyAnnotations.HEADING))
+        assertEquals(
+            listOf("##  Title" to HeadingAttributes("h2")),
+            result.annotated(MatrixBodyAnnotations.HEADING).map { (text, value) -> text to Json.decodeFromString<HeadingAttributes>(value) },
+        )
         assertEquals(listOf("##"), result.markers())
     }
 

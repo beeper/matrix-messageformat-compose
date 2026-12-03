@@ -11,8 +11,10 @@ import com.beeper.android.messageformat.MatrixBodyAnnotations
 import com.beeper.android.messageformat.MatrixBodyParseResult
 import com.beeper.android.messageformat.MatrixBodyPreFormatStyle
 import com.beeper.android.messageformat.addAutoLinkAnnotations
+import com.beeper.android.messageformat.HeadingAttributes
 import com.beeper.android.messageformat.SpanAttributes
 import com.beeper.android.messageformat.markdown.html.hasMarkers
+import com.beeper.android.messageformat.markdown.html.normalizeLinkDestination
 import kotlinx.serialization.json.Json
 import org.intellij.markdown.IElementType
 import org.intellij.markdown.MarkdownElementTypes
@@ -21,7 +23,6 @@ import org.intellij.markdown.ast.ASTNode
 import org.intellij.markdown.ast.getTextInNode
 import org.intellij.markdown.flavours.gfm.GFMElementTypes
 import org.intellij.markdown.flavours.gfm.GFMTokenTypes
-import org.intellij.markdown.parser.LinkMap
 
 /**
  * Annotates markdown source with its formatting, keeping every character in place.
@@ -147,7 +148,7 @@ internal class MarkdownSourceAnnotator(
             node.children.filter { it.type == MarkdownTokenTypes.ATX_HEADER }.forEach { marker(it, MarkdownFeature.HEADING) }
             val text = node.getTextInNode(source)
             val end = node.startOffset + text.indexOfLast { !it.isWhitespace() } + 1
-            annotate(MatrixBodyAnnotations.HEADING, "h$level", node.startOffset, end)
+            annotate(MatrixBodyAnnotations.HEADING, Json.encodeToString(HeadingAttributes("h$level")), node.startOffset, end)
             node.children.firstOrNull { it.type == MarkdownTokenTypes.ATX_CONTENT }?.let { visitChildren(it.children) }
         }
 
@@ -155,7 +156,7 @@ internal class MarkdownSourceAnnotator(
             val label = node.children.firstOrNull { it.type == MarkdownElementTypes.LINK_TEXT }
                 ?: return visitChildren(node.children)
             val destination = node.children.firstOrNull { it.type == MarkdownElementTypes.LINK_DESTINATION }
-                ?.let { LinkMap.normalizeDestination(it.getTextInNode(source), true).toString() }
+                ?.let { normalizeLinkDestination(it.getTextInNode(source), true).toString() }
                 ?: return visitChildren(node.children)
             markerRange(node.startOffset, label.startOffset + 1, MarkdownFeature.INLINE_LINK)
             markerRange(label.endOffset - 1, node.endOffset, MarkdownFeature.INLINE_LINK)
@@ -180,7 +181,7 @@ internal class MarkdownSourceAnnotator(
             if (node.children.any { it.type == MarkdownTokenTypes.EMAIL_AUTOLINK }) {
                 annotate(MatrixBodyAnnotations.MAIL_ADDRESS, address, node.startOffset + 1, node.endOffset - 1)
             } else {
-                val destination = LinkMap.normalizeDestination(url, false).toString()
+                val destination = normalizeLinkDestination(url, false).toString()
                 annotate(MatrixBodyAnnotations.WEB_LINK, destination, node.startOffset + 1, node.endOffset - 1)
             }
         }

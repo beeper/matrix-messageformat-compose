@@ -6,7 +6,7 @@ package com.beeper.android.messageformat.markdown.fence
  */
 internal object MatrixCodeFence {
 
-    private val OPENING_REGEX = Regex("^ {0,3}(~~~+|```+)([^`]*)$")
+    private val OPENING_REGEX = Regex("^ {0,3}(~{3,}+|`{3,}+)([^`]*)$")
     private val LANGUAGE_REGEX = Regex("^[A-Za-z0-9_+#.-]+$")
 
     class Opening(val delimiter: String, val delimiterEnd: Int, val info: String) {
@@ -24,6 +24,13 @@ internal object MatrixCodeFence {
         val trimmed = line.trimEnd()
         if (!trimmed.endsWith(delimiter)) return null
         return trimmed.length - delimiter.length
+    }
+
+    /** Length of the run of [fenceChar] that [line] ends with, so the longest delimiter of it the line closes. */
+    fun closingRunLength(line: CharSequence, fenceChar: Char): Int {
+        val end = line.indexOfLast { !it.isWhitespace() } + 1
+        val start = (end - 1 downTo 0).firstOrNull { line[it] != fenceChar }?.plus(1) ?: 0
+        return end - start
     }
 
     private fun isClosingFenceLine(line: CharSequence, delimiter: String): Boolean {

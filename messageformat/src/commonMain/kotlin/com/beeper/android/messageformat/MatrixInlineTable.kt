@@ -6,13 +6,16 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.wrapContentHeight
+import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.InlineTextContent
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.snapshots.SnapshotStateMap
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
@@ -62,8 +65,11 @@ fun Map<String, InlineTableInfo>.toTableInlineContent(
             (maxWidth.toSp().value - indention.value - PLACEHOLDER_WIDTH_EPSILON_SP)
                 .coerceAtLeast(MIN_TABLE_WIDTH_SP).sp
         }
-        val height = tableHeights[id]?.let { with(density) { it.toSp() } }
-            ?: estimateTableHeight(info, style, drawStyle.tableStyle, density)
+        val maxHeight = with(density) { MAX_TABLE_HEIGHT_PX.toSp() }
+        val height = (
+            tableHeights[id]?.let { with(density) { it.toSp() } }
+                ?: estimateTableHeight(info, style, drawStyle.tableStyle, density)
+            ).value.coerceAtMost(maxHeight.value).sp
         InlineTextContent(
             Placeholder(
                 width = width,
@@ -78,6 +84,8 @@ fun Map<String, InlineTableInfo>.toTableInlineContent(
                     // incoming constraints; overflows draw downwards until the placeholder
                     // height caught up
                     .wrapContentHeight(align = Alignment.Top, unbounded = true)
+                    .heightIn(max = with(density) { MAX_TABLE_HEIGHT_PX.toDp() })
+                    .clipToBounds()
                     .onSizeChanged { size ->
                         if (tableHeights[id] != size.height) {
                             tableHeights[id] = size.height
@@ -99,6 +107,14 @@ fun Map<String, InlineTableInfo>.toTableInlineContent(
 }
 
 private const val MIN_TABLE_WIDTH_SP = 48f
+
+// Far below the largest height Compose constraints can hold, for any density and font scale
+private const val MAX_TABLE_HEIGHT_PX = 100_000
+
+private val MAX_CELL_HEIGHT = 1000.dp
+
+private const val TRUNCATION_MARKER = "…"
+
 internal const val PLACEHOLDER_WIDTH_EPSILON_SP = 1f
 
 /**
@@ -119,7 +135,9 @@ private fun estimateTableHeight(
                 tableStyle.gridLineWidth
         ).toSp()
     }
-    val lines = (info.rows.size + (if (info.caption != null) 1 else 0)).coerceAtLeast(1)
+    val lines = (
+        info.rows.size + (if (info.caption != null) 1 else 0) + (if (info.isTruncated) 1 else 0)
+    ).coerceAtLeast(1)
     return (lines * (lineHeight.value + rowChrome.value)).sp
 }
 
@@ -164,7 +182,8 @@ fun MatrixInlineTable(
                 headerBackground = headerBackground,
                 gridLineWidth = tableStyle.gridLineWidth,
                 cellPadding = tableStyle.cellPadding,
-                modifier = Modifier.fillMaxWidth().border(tableStyle.gridLineWidth, gridColor),
+                // Leaves room for the caption and truncation marker once the height is capped
+                modifier = Modifier.weight(1f, fill = false).fillMaxWidth().border(tableStyle.gridLineWidth, gridColor),
             ) { cell ->
                 MatrixStyledFormattedText(
                     parseResult = cell.content,
@@ -176,6 +195,13 @@ fun MatrixInlineTable(
                 )
             }
         }
+        if (info.isTruncated) {
+            BasicText(
+                text = TRUNCATION_MARKER,
+                modifier = Modifier.fillMaxWidth(),
+                style = style.copy(color = textColor, textAlign = TextAlign.Center),
+            )
+        }
     }
 }
 
@@ -183,9 +209,9 @@ fun MatrixInlineTable(
  * Equal-column-width grid built as a custom [Layout] instead of Rows with
  * [IntrinsicSize][androidx.compose.foundation.layout.IntrinsicSize] height: cells may contain
  * nested tables, whose [androidx.compose.foundation.layout.BoxWithConstraints] does not support
- * intrinsic measurements. Cell contents get measured once with fixed width and unbounded height,
- * then per-cell decorations (header background, interior grid lines) get sized to the resulting
- * row heights.
+ * intrinsic measurements. Cell contents get measured once with fixed width and a maximum height
+ * that clips taller content, then per-cell decorations (header background, interior grid lines)
+ * get sized to the resulting row heights.
  */
 @Composable
 private fun TableGrid(
@@ -226,7 +252,7 @@ private fun TableGrid(
                 repeat(columns) { columnIndex ->
                     // Content slot per cell; rows with fewer cells get padded with empty ones
                     val cell = row.cells.getOrNull(columnIndex)
-                    Box(Modifier.padding(cellPadding)) {
+                    Box(Modifier.clipToBounds().padding(cellPadding)) {
                         if (cell != null) {
                             cellContent(cell)
                         }
@@ -239,6 +265,7 @@ private fun TableGrid(
         val cellCount = rows.size * columns
         val decorationMeasurables = measurables.subList(0, cellCount)
         val contentMeasurables = measurables.subList(cellCount, 2 * cellCount)
+        val maxCellHeight = MAX_CELL_HEIGHT.roundToPx()
         // Equal column widths, with the rounding remainder distributed to the first columns
         val baseWidth = constraints.maxWidth / columns
         val remainder = constraints.maxWidth % columns
@@ -249,7 +276,7 @@ private fun TableGrid(
                     minWidth = columnWidths[index % columns],
                     maxWidth = columnWidths[index % columns],
                     minHeight = 0,
-                    maxHeight = Constraints.Infinity,
+                    maxHeight = maxCellHeight,
                 )
             )
         }
@@ -261,7 +288,8 @@ private fun TableGrid(
                 Constraints.fixed(columnWidths[index % columns], rowHeights[index / columns])
             )
         }
-        layout(constraints.maxWidth, rowHeights.sum()) {
+        val height = minOf(rowHeights.sum(), constraints.maxHeight, MAX_TABLE_HEIGHT_PX)
+        layout(constraints.maxWidth, height) {
             var y = 0
             rows.indices.forEach { rowIndex ->
                 var x = 0

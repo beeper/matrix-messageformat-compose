@@ -78,9 +78,10 @@ fun matrixFormatOnTextRenderResult(
     style: MatrixBodyDrawStyle,
     layoutResult: TextLayoutResult,
 ): MatrixFormatOnTextRenderResult {
+    val measurer = DrawPositionMeasurer(layoutResult, MAX_DRAW_POSITIONS)
     // Find room mention bounding boxes if we want to post-process them
     val roomMentions = text.flatMapAnnotationsIfSet(style.drawBehindRoomMention, MatrixBodyAnnotations.ROOM_MENTION) { annotation ->
-        layoutResult.perLineBoundingBoxesForRange(annotation.start, annotation.end)
+        measurer.perLine(annotation.start, annotation.end)
     }
     // Find user mention bounding boxes if we want to post-process them
     val userMentions = text.flatMapAnnotationsIfSet(style.drawBehindUserMention, MatrixBodyAnnotations.USER_MENTION) { annotation ->
@@ -90,61 +91,78 @@ fun matrixFormatOnTextRenderResult(
             Logger.withTag("MatrixBodyDrawBehind").e("Mention data parsing error", e)
             return@flatMapAnnotationsIfSet emptyList()
         }
-        layoutResult.perLineBoundingBoxesForRange(annotation.start, annotation.end).map {
+        measurer.perLine(annotation.start, annotation.end).map {
             Pair(mention, it)
         }
     }
     // Find block quotes
     val blockQuotes = text.mapAnnotationsIfSet(style.drawBehindBlockQuote, MatrixBodyAnnotations.BLOCK_QUOTE) { annotation ->
         annotation.item.toIntOrNull()?.let { indention ->
-            layoutResult.blockBoundingBox(annotation.start, annotation.end)?.let { rect ->
+            measurer.block(annotation.start, annotation.end)?.let { rect ->
                 Pair(indention, rect)
             }
         }
     }
     // Find code blocks
     val inlineCode = text.flatMapAnnotationsIfSet(style.drawBehindInlineCode, MatrixBodyAnnotations.INLINE_CODE) { annotation ->
-        layoutResult.perLineBoundingBoxesForRange(annotation.start, annotation.end)
+        measurer.perLine(annotation.start, annotation.end)
     }
     val blockCode = text.mapAnnotationsIfSet(style.drawBehindBlockCode, MatrixBodyAnnotations.BLOCK_CODE) { annotation ->
-        layoutResult.blockBoundingBox(annotation.start, annotation.end)
+        measurer.block(annotation.start, annotation.end)
     }
-    // Find spans
-    val spans = text.flatMapAnnotationsIfSet(style.drawBehindSpan, MatrixBodyAnnotations.SPAN) { annotation ->
+    // Find spans, only those with something to draw: most only set a text color, which the text style already shows
+    fun spans(draw: Any?, paints: (SpanAttributes) -> Boolean) = text.flatMapAnnotationsIfSet(draw, MatrixBodyAnnotations.SPAN) { annotation ->
         val attributes = try {
             Json.decodeFromString<SpanAttributes>(annotation.item)
         } catch (e: Exception) {
             Logger.withTag("MatrixBodyDrawBehind").e("Span data parsing error", e)
             return@flatMapAnnotationsIfSet emptyList()
         }
-        layoutResult.perLineBoundingBoxesForRange(annotation.start, annotation.end).map {
+        if (!paints(attributes)) {
+            return@flatMapAnnotationsIfSet emptyList()
+        }
+        measurer.perLine(annotation.start, annotation.end).map {
             Pair(attributes, it)
         }
     }
+    val backgroundSpans = spans(style.drawBehindSpan) { it.bgColor != null }
+    val spoilers = spans(style.drawAboveSpan) { it.isSpoiler }
     // Find details tags spans
     val fullDetailsSummaries = text.mapAnnotationsIfSet(style.drawBehindDetailsSummary, MatrixBodyAnnotations.DETAILS_SUMMARY) { annotation ->
-        annotation.item.toIntOrNull()?.let { revealId ->
-            layoutResult.blockBoundingBox(annotation.start, annotation.end)?.let { rect ->
-                Pair(revealId, rect)
-            }
+        val revealId = try {
+            Json.decodeFromString<DetailsAttributes>(annotation.item).revealId
+        } catch (e: Exception) {
+            Logger.withTag("MatrixBodyDrawBehind").e("Details data parsing error", e)
+            return@mapAnnotationsIfSet null
+        }
+        measurer.block(annotation.start, annotation.end)?.let { rect ->
+            Pair(revealId, rect)
         }
     }
     val detailsSummariesFirstLines = text.mapAnnotationsIfSet(style.drawBehindDetailsSummaryFirstLine, MatrixBodyAnnotations.DETAILS_SUMMARY) { annotation ->
-        annotation.item.toIntOrNull()?.let { revealId ->
-            layoutResult.perLineBoundingBoxesForRange(annotation.start, annotation.end).firstOrNull()?.let { rect ->
-                Pair(revealId, rect)
-            }
+        val revealId = try {
+            Json.decodeFromString<DetailsAttributes>(annotation.item).revealId
+        } catch (e: Exception) {
+            Logger.withTag("MatrixBodyDrawBehind").e("Details data parsing error", e)
+            return@mapAnnotationsIfSet null
+        }
+        measurer.perLine(annotation.start, annotation.end).firstOrNull()?.let { rect ->
+            Pair(revealId, rect)
         }
     }
     val detailsContents = text.mapAnnotationsIfSet(style.drawBehindDetailsContent, MatrixBodyAnnotations.DETAILS_CONTENT) { annotation ->
-        annotation.item.toIntOrNull()?.let { revealId ->
-            layoutResult.blockBoundingBox(annotation.start, annotation.end)?.let { rect ->
-                Pair(revealId, rect)
-            }
+        val revealId = try {
+            Json.decodeFromString<DetailsAttributes>(annotation.item).revealId
+        } catch (e: Exception) {
+            Logger.withTag("MatrixBodyDrawBehind").e("Details data parsing error", e)
+            return@mapAnnotationsIfSet null
+        }
+        measurer.block(annotation.start, annotation.end)?.let { rect ->
+            Pair(revealId, rect)
         }
     }
     val horizontalRules = text.flatMapAnnotationsIfSet(style.drawBehindHorizontalRule, MatrixBodyAnnotations.HORIZONTAL_RULE) { annotation ->
-        layoutResult.perLineBoundingBoxesForRange(annotation.start, annotation.end)
+        measurer.perLine(annotation.start, annotation.end)
     }
     return MatrixFormatOnTextRenderResult(
         textLayoutResult = layoutResult,
@@ -153,7 +171,8 @@ fun matrixFormatOnTextRenderResult(
         blockQuotes = blockQuotes,
         inlineCode = inlineCode,
         blockCode = blockCode,
-        spans = spans,
+        backgroundSpans = backgroundSpans,
+        spoilers = spoilers,
         fullDetailsSummaries = fullDetailsSummaries,
         detailsSummariesFirstLines = detailsSummariesFirstLines,
         detailsContents = detailsContents,
@@ -192,7 +211,7 @@ fun Modifier.matrixBodyDrawWithContent(
     }
     drawMatrixBodyBackgrounds(state.style, result, interactionState)
     drawContent()
-    drawFor(state.style.drawAboveSpan, result.spans, interactionState)
+    drawFor(state.style.drawAboveSpan, result.spoilers, interactionState)
 }
 
 /** Draws what [style] draws behind the text, with positions taken from [result]. */
@@ -205,7 +224,7 @@ fun DrawScope.drawMatrixBodyBackgrounds(
     drawFor(style.drawBehindInlineCode, result.inlineCode)
     drawFor(style.drawBehindRoomMention, result.roomMentions)
     drawFor(style.drawBehindUserMention, result.userMentions)
-    drawFor(style.drawBehindSpan, result.spans, interactionState)
+    drawFor(style.drawBehindSpan, result.backgroundSpans, interactionState)
     drawFor(style.drawBehindDetailsSummary, result.fullDetailsSummaries, interactionState)
     drawFor(style.drawBehindDetailsSummaryFirstLine, result.detailsSummariesFirstLines, interactionState)
     drawFor(style.drawBehindDetailsContent, result.detailsContents, interactionState)
@@ -240,124 +259,133 @@ private fun <T, U, S>DrawScope.drawFor(function: (DrawScope.(T, U, S) -> Unit)?,
 /**
  * Finds bounding boxes for the given text range, one box per line in case the text spans multiple lines.
  */
-fun TextLayoutResult.perLineBoundingBoxesForRange(start: Int, end: Int): List<DrawPosition.InLine> {
-    return try {
-        val firstLine = getLineForOffset(start)
-        val lastLine = lastNonEmptyLineForRange(firstLine, end)
-        (firstLine..lastLine).flatMap { line ->
-            try {
-                val currentLineStart = getLineStart(line)
-                val startInLine = if (line == firstLine) {
-                    start
-                } else {
-                    currentLineStart
-                }
-                val endInLine = if (line == lastLine) {
-                    end
-                } else {
-                    getLineEnd(line)
-                }
-                val perLetterBoundingBoxes = (startInLine..<endInLine).mapNotNull { index ->
-                    try {
-                        Pair(
-                            getBoundingBox(index),
-                            getBidiRunDirection(index),
-                        )
-                    } catch (_: Exception) {
-                        null
-                    }
-                }
-                if (perLetterBoundingBoxes.isEmpty()) {
-                    return@flatMap emptyList()
-                }
-                // We need to split up different layout directions in the same line to
-                // yield accurate bounding boxes. E.g. force RTL text and have a
-                // "Spoiler <span>alert!</span>", then it will have the exclamation mark split of from the rest...
-                val partitionedBoundingBoxes = buildList {
-                    var currentDirection: ResolvedTextDirection? = null
-                    val currentList = mutableListOf<Rect>()
-                    perLetterBoundingBoxes.forEach {
-                        if (it.second == currentDirection) {
-                            currentList.add(it.first)
-                        } else {
-                            if (currentList.isNotEmpty() && currentDirection != null) {
-                                add(Pair(currentDirection, currentList.toPersistentList()))
-                                currentList.clear()
-                            }
-                            currentList.add(it.first)
-                            currentDirection = it.second
-                        }
-                    }
-                    if (currentList.isNotEmpty() && currentDirection != null) {
-                        add(Pair(currentDirection, currentList.toPersistentList()))
-                        currentList.clear()
-                    }
-                }
-                partitionedBoundingBoxes.mapIndexed { index, (direction, boxes) ->
-                    val isRtl = direction == ResolvedTextDirection.Rtl
-                    DrawPosition.InLine(
-                        Rect(
-                            // Left and right usually suffice checking the first/last element
-                            left = if (isRtl) {
-                                boxes.last().left
-                            } else {
-                                boxes.first().left
-                            },
-                            right = if (isRtl) {
-                                boxes.first().right
-                            } else {
-                                boxes.last().right
-                            },
-                            top = boxes.minOf { it.top },
-                            bottom = boxes.maxOf { it.bottom },
-                        ),
-                        start = startInLine,
-                        end = endInLine,
-                        line = line,
-                        textDirection = direction,
-                        lineIndexInAnnotation = line - firstLine,
-                        totalLinesInAnnotation = lastLine - firstLine + 1,
-                        indexInLine = index,
-                        totalInLine = partitionedBoundingBoxes.size,
-                    )
-                }
-            } catch (_: IllegalArgumentException) {
-                emptyList()
-            }
-        }
-    } catch (_: IllegalArgumentException) {
-        emptyList()
-    }
-}
+fun TextLayoutResult.perLineBoundingBoxesForRange(start: Int, end: Int): List<DrawPosition.InLine> =
+    DrawPositionMeasurer(this).perLine(start, end)
 
 /**
  * Finds the bounding box for paragraphs.
  */
-fun TextLayoutResult.blockBoundingBox(start: Int, end: Int): DrawPosition.Block? {
-    return try {
-        val firstLine = getLineForOffset(start)
-        val lastLine = lastNonEmptyLineForRange(firstLine, end)
-        DrawPosition.Block(
-            Rect(
-                top = getLineTop(firstLine),
-                bottom = getLineBottom(lastLine),
-                left = (firstLine..lastLine).minOf { getLineLeft(it) },
-                right = (firstLine..lastLine).maxOf { getLineRight(it) },
-            ),
-            start = start,
-            end = end,
-            textDirection = getParagraphDirection(start),
+fun TextLayoutResult.blockBoundingBox(start: Int, end: Int): DrawPosition.Block? =
+    DrawPositionMeasurer(this).block(start, end)
+
+/** How many draw positions one text layout keeps at most, however much formatting its text has. */
+internal const val MAX_DRAW_POSITIONS = 2000
+
+/**
+ * Measures draw positions on [layout], at most [maxPositions] of them.
+ * Ranges end where the visible text ends, so text hidden by truncation is never measured.
+ */
+internal class DrawPositionMeasurer(
+    private val layout: TextLayoutResult,
+    maxPositions: Int = Int.MAX_VALUE,
+) {
+    private class DirectionRun(val start: Int, val end: Int, val direction: ResolvedTextDirection)
+
+    private var remainingPositions = maxPositions
+    private val visibleEnd = (layout.lineCount - 1).let { lastLine ->
+        layout.getLineEnd(lastLine, visibleEnd = layout.isLineEllipsized(lastLine))
+    }
+    // Text direction per visible character, queried from the layout on first use
+    private val directions by lazy(LazyThreadSafetyMode.NONE) { arrayOfNulls<ResolvedTextDirection>(visibleEnd) }
+
+    fun perLine(start: Int, rangeEnd: Int): List<DrawPosition.InLine> {
+        val end = minOf(rangeEnd, visibleEnd)
+        if (start >= end || remainingPositions <= 0) {
+            return emptyList()
+        }
+        return try {
+            val firstLine = layout.getLineForOffset(start)
+            val lastLine = layout.lastNonEmptyLineForRange(firstLine, end)
+            buildList {
+                for (line in firstLine..lastLine) {
+                    val startInLine = if (line == firstLine) start else layout.getLineStart(line)
+                    val endInLine = if (line == lastLine) end else layout.getLineEnd(line)
+                    // We need to split up different layout directions in the same line to
+                    // yield accurate bounding boxes. E.g. force RTL text and have a
+                    // "Spoiler <span>alert!</span>", then it will have the exclamation mark split of from the rest...
+                    val runs = directionRuns(startInLine, endInLine)
+                    runs.forEachIndexed { index, run ->
+                        if (remainingPositions <= 0) {
+                            return@buildList
+                        }
+                        remainingPositions--
+                        add(
+                            DrawPosition.InLine(
+                                runRect(line, maxOf(run.start, startInLine), minOf(run.end, endInLine), run.direction),
+                                start = startInLine,
+                                end = endInLine,
+                                line = line,
+                                textDirection = run.direction,
+                                lineIndexInAnnotation = line - firstLine,
+                                totalLinesInAnnotation = lastLine - firstLine + 1,
+                                indexInLine = index,
+                                totalInLine = runs.size,
+                            )
+                        )
+                    }
+                }
+            }
+        } catch (_: IllegalArgumentException) {
+            emptyList()
+        }
+    }
+
+    fun block(start: Int, rangeEnd: Int): DrawPosition.Block? {
+        val end = minOf(rangeEnd, visibleEnd)
+        if (remainingPositions <= 0) {
+            return null
+        }
+        return try {
+            val firstLine = layout.getLineForOffset(start)
+            val lastLine = layout.lastNonEmptyLineForRange(firstLine, end)
+            remainingPositions--
+            DrawPosition.Block(
+                Rect(
+                    top = layout.getLineTop(firstLine),
+                    bottom = layout.getLineBottom(lastLine),
+                    left = (firstLine..lastLine).minOf { layout.getLineLeft(it) },
+                    right = (firstLine..lastLine).maxOf { layout.getLineRight(it) },
+                ),
+                start = start,
+                end = rangeEnd,
+                textDirection = layout.getParagraphDirection(start),
+            )
+        } catch (_: IllegalArgumentException) {
+            null
+        }
+    }
+
+    /** The runs of one text direction from [start] to [end] within one line, in logical order. */
+    private fun directionRuns(start: Int, end: Int): List<DirectionRun> = buildList {
+        var runStart = start
+        while (runStart < end) {
+            val direction = direction(runStart)
+            var runEnd = runStart + 1
+            while (runEnd < end && direction(runEnd) == direction) {
+                runEnd++
+            }
+            add(DirectionRun(runStart, runEnd, direction))
+            runStart = runEnd
+        }
+    }
+
+    private fun direction(offset: Int): ResolvedTextDirection =
+        directions[offset] ?: layout.getBidiRunDirection(offset).also { directions[offset] = it }
+
+    /** The bounds of the characters from [start] to [end] in [line], which all have [direction]. */
+    private fun runRect(line: Int, start: Int, end: Int, direction: ResolvedTextDirection): Rect {
+        val first = layout.getBoundingBox(start)
+        val last = layout.getBoundingBox(end - 1)
+        val isRtl = direction == ResolvedTextDirection.Rtl
+        return Rect(
+            left = if (isRtl) last.left else first.left,
+            right = if (isRtl) first.right else last.right,
+            top = layout.getLineTop(line),
+            bottom = layout.getLineBottom(line),
         )
-    } catch (_: IllegalArgumentException) {
-        null
     }
 }
 
-private fun TextLayoutResult.lastNonEmptyLineForRange(firstLine: Int, end: Int): Int {
-    val lastLine = getLineForOffset(end)
-    return if (lastLine > firstLine && getLineStart(lastLine) == end) {
-        lastLine - 1
-    } else {
-        lastLine
-    }
-}
+// The line of the last character, since [end] itself may begin a line that maxLines left out of the layout
+private fun TextLayoutResult.lastNonEmptyLineForRange(firstLine: Int, end: Int): Int =
+    maxOf(firstLine, getLineForOffset(maxOf(end - 1, 0)))

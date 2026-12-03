@@ -30,7 +30,7 @@ import kotlin.collections.plus
 abstract class MatrixBodyStyledFormatter {
     private val log = Logger.withTag("MatrixBodyFormatter")
 
-    abstract fun formatHeading(tag: String, context: FormatContext): List<AnnotatedString.Annotation>?
+    abstract fun formatHeading(attributes: HeadingAttributes, context: FormatContext): List<AnnotatedString.Annotation>?
     abstract fun formatSpan(attributes: SpanAttributes, context: FormatContext): List<AnnotatedString.Annotation>?
     abstract fun formatInlineCode(context: FormatContext): List<AnnotatedString.Annotation>?
     abstract fun formatCodeBlock(context: FormatContext): List<AnnotatedString.Annotation>?
@@ -45,8 +45,8 @@ abstract class MatrixBodyStyledFormatter {
     abstract fun formatOrderedListItem(attributes: ListItemAttributes, context: FormatContext): List<AnnotatedString.Annotation>?
     abstract fun formatTable(depth: Int, context: FormatContext): List<AnnotatedString.Annotation>?
     abstract fun tableIndention(depth: Int): TextUnit
-    abstract fun formatDetailsSummary(revealId: Int, context: FormatContext): List<AnnotatedString.Annotation>?
-    abstract fun formatDetailsContent(revealId: Int, context: FormatContext): List<AnnotatedString.Annotation>?
+    abstract fun formatDetailsSummary(attributes: DetailsAttributes, context: FormatContext): List<AnnotatedString.Annotation>?
+    abstract fun formatDetailsContent(attributes: DetailsAttributes, context: FormatContext): List<AnnotatedString.Annotation>?
     /**
      * Styles the markup characters of a formatting syntax when the source is shown unrendered, e.g. markdown delimiters in a composer.
      * [feature] is the syntax the characters belong to.
@@ -77,7 +77,12 @@ abstract class MatrixBodyStyledFormatter {
         return if (annotation is StringAnnotation) {
             when (range.tag) {
                 MatrixBodyAnnotations.HEADING -> {
-                    formatHeading(annotation.value, context)
+                    try {
+                        formatHeading(Json.decodeFromString<HeadingAttributes>(annotation.value), context)
+                    } catch (e: Exception) {
+                        log.e("Heading data parsing error", e)
+                        null
+                    }
                 }
                 MatrixBodyAnnotations.ROOM_MENTION -> formatRoomMention(context)
                 MatrixBodyAnnotations.USER_MENTION -> {
@@ -157,21 +162,19 @@ abstract class MatrixBodyStyledFormatter {
                 }
 
                 MatrixBodyAnnotations.DETAILS_SUMMARY -> {
-                    val revealId = annotation.value.toIntOrNull()
-                    if (revealId == null) {
-                        log.e("Details summary item data parsing error, is not an int ID: ${annotation.value}")
+                    try {
+                        formatDetailsSummary(Json.decodeFromString<DetailsAttributes>(annotation.value), context)
+                    } catch (e: Exception) {
+                        log.e("Details summary data parsing error", e)
                         null
-                    } else {
-                        formatDetailsSummary(revealId, context)
                     }
                 }
                 MatrixBodyAnnotations.DETAILS_CONTENT -> {
-                    val revealId = annotation.value.toIntOrNull()
-                    if (revealId == null) {
-                        log.e("Details content item data parsing error, is not an int ID: ${annotation.value}")
+                    try {
+                        formatDetailsContent(Json.decodeFromString<DetailsAttributes>(annotation.value), context)
+                    } catch (e: Exception) {
+                        log.e("Details content data parsing error", e)
                         null
-                    } else {
-                        formatDetailsContent(revealId, context)
                     }
                 }
                 MatrixBodyAnnotations.SYNTAX_MARKER -> {
@@ -275,21 +278,6 @@ open class DefaultMatrixBodyStyledFormatter(
     }
 
     /**
-     * Look up indention depth for [baseParagraphStyle].
-     */
-    open fun paragraphIndentionDepthFor(tag: String, value: String): Int {
-        return when (tag) {
-            MatrixBodyAnnotations.UNORDERED_LIST_ITEM,
-            MatrixBodyAnnotations.ORDERED_LIST_ITEM -> {
-                runCatching { Json.decodeFromString<ListItemAttributes>(value) }.getOrNull()?.depth ?: 0
-            }
-            MatrixBodyAnnotations.BLOCK_QUOTE,
-            MatrixBodyAnnotations.TABLE -> value.toIntOrNull() ?: 0
-            else -> 0
-        }
-    }
-
-    /**
      * Look up paragraph styles for given depth for [baseParagraphStyle].
      */
     open fun baseParagraphStyleFor(tag: String, depth: Int, bullet: String? = null): ParagraphStyle {
@@ -363,36 +351,15 @@ open class DefaultMatrixBodyStyledFormatter(
      * but rather overwrite it. So in order to respect block indention, we need to lookup the
      * current parent's paragraph style.
      */
-    open fun baseParagraphStyle(context: FormatContext): ParagraphStyle {
-        val annotations =
-            context.input.text.getStringAnnotations(context.start, context.end).mapNotNull {
-                val attributes = when (it.tag) {
-                    MatrixBodyAnnotations.ORDERED_LIST_ITEM,
-                    MatrixBodyAnnotations.UNORDERED_LIST_ITEM -> {
-                        runCatching { Json.decodeFromString<ListItemAttributes>(it.item) }
-                            .getOrNull() ?: return@mapNotNull null
-                    }
-                    else -> null
-                }
-                val depth = attributes?.depth ?: paragraphIndentionDepthFor(it.tag, it.item)
-                if (depth > 0) {
-                    Triple(it.tag, depth, attributes?.bullet)
-                } else {
-                    null
-                }
-            }
-        if (annotations.isEmpty()) {
-            return ParagraphStyle()
-        }
-        val (tag, depth, bullet) = annotations.maxBy { it.second }
-        return baseParagraphStyleFor(tag, depth, bullet)
+    open fun baseParagraphStyle(indention: BlockIndention?): ParagraphStyle {
+        return indention?.let { baseParagraphStyleFor(it.tag, it.depth, it.bullet) } ?: ParagraphStyle()
     }
 
     open fun formatHeadingScaled(
         scale: Float,
-        context: FormatContext,
+        attributes: HeadingAttributes,
     ) = listOf(
-        baseParagraphStyle(context).let {
+        baseParagraphStyle(attributes.indention).let {
             if (textStyle.lineHeight.isSpecified) {
                 it.copy(lineHeight = textStyle.lineHeight * scale)
             } else {
@@ -406,15 +373,15 @@ open class DefaultMatrixBodyStyledFormatter(
         ),
     )
 
-    override fun formatHeading(tag: String, context: FormatContext): List<AnnotatedString.Annotation>? {
-        return when (tag) {
+    override fun formatHeading(attributes: HeadingAttributes, context: FormatContext): List<AnnotatedString.Annotation>? {
+        return when (attributes.tag) {
             // Font sizes relative to regular text size matching https://www.w3schools.com/tags/tag_hn.asp
-            "h1" -> formatHeadingScaled(2f, context)
-            "h2" -> formatHeadingScaled(1.5f, context)
-            "h3" -> formatHeadingScaled(1.17f, context)
-            "h4" -> formatHeadingScaled(1f, context)
-            "h5" -> formatHeadingScaled(0.83f, context)
-            "h6" -> formatHeadingScaled(0.67f, context)
+            "h1" -> formatHeadingScaled(2f, attributes)
+            "h2" -> formatHeadingScaled(1.5f, attributes)
+            "h3" -> formatHeadingScaled(1.17f, attributes)
+            "h4" -> formatHeadingScaled(1f, attributes)
+            "h5" -> formatHeadingScaled(0.83f, attributes)
+            "h6" -> formatHeadingScaled(0.67f, attributes)
             // Hu, I don't know that one, keep it unchanged
             else -> null
         }
@@ -489,18 +456,17 @@ open class DefaultMatrixBodyStyledFormatter(
     }
 
     override fun formatWebLink(href: String, context: FormatContext): List<AnnotatedString.Annotation>? {
-        val hasScheme = Regex("^[a-zA-Z][a-zA-Z0-9+.-]*:").containsMatchIn(href)
-        val url = if (hasScheme) {
-            href
-        } else {
-            "http://$href"
-        }
+        val url = webLinkUrl(href)
         return listOf(
             LinkAnnotation.Url(url, urlStyle) {
                 if (interceptLinkClicks(context)) {
                     return@Url
                 }
-                handleWebLinkClick(url)
+                try {
+                    handleWebLinkClick(url)
+                } catch (e: Exception) {
+                    log.w("Failed to open link", e)
+                }
             },
         )
     }
@@ -522,21 +488,31 @@ open class DefaultMatrixBodyStyledFormatter(
     }
 
     override fun formatDetailsSummary(
-        revealId: Int,
+        attributes: DetailsAttributes,
         context: FormatContext,
     ): List<AnnotatedString.Annotation>? {
         return listOf(
-            baseParagraphStyle(context),
-            clickToRevealAnnotation(context, revealId)
+            baseParagraphStyle(attributes.indention),
+            clickToRevealAnnotation(context, attributes.revealId)
         )
     }
 
     override fun formatDetailsContent(
-        revealId: Int,
+        attributes: DetailsAttributes,
         context: FormatContext,
     ): List<AnnotatedString.Annotation>? {
         return listOf(
-            baseParagraphStyle(context),
+            baseParagraphStyle(attributes.indention),
         )
     }
+}
+
+private val SCHEME_REGEX = Regex("^[a-zA-Z][a-zA-Z0-9+.-]*:")
+
+// A dotted host with a port, like example.com:8080/path, looks like a scheme but isn't one
+private val HOST_WITH_PORT_REGEX = Regex("^[a-zA-Z0-9-]+(\\.[a-zA-Z0-9-]+)+:[0-9]+([/?#]|$)")
+
+internal fun webLinkUrl(href: String): String {
+    val hasScheme = SCHEME_REGEX.containsMatchIn(href) && !HOST_WITH_PORT_REGEX.containsMatchIn(href)
+    return if (hasScheme) href else "http://$href"
 }

@@ -44,7 +44,7 @@ class MatrixMarkdownParser(
         if (valid.isEmpty()) {
             return HtmlGenerator(markdown, parse(markdown), flavour).generateHtml().unwrapSingleParagraph()
         }
-        val masking = EntityMasking.mask(markdown, valid)
+        val masking = EntityMasking.mask(markdown, valid) ?: return escapeHtml(sentBody(markdown, valid))
         val providers = MatrixHtmlProviders.create(flavour.features, flavour.stripEscapeBackslashes) { html ->
             masking.unmask(html) { entity -> escapeHtml(entity.sentText(markdown.substring(entity.start, entity.end))) }
         }
@@ -90,7 +90,8 @@ class MatrixMarkdownParser(
         val markdown = content.text
         val valid = content.entities
         if (valid.isEmpty()) return sourceAnnotator.annotate(markdown, parse(markdown))
-        val masked = EntityMasking.mask(markdown, valid).text
+        // Without placeholders left, entity text is parsed as markdown like the rest
+        val masked = EntityMasking.mask(markdown, valid)?.text ?: markdown
         val result = sourceAnnotator.annotate(markdown, parse(masked), parsed = masked, entities = valid)
         val inlineImages = mutableMapOf<String, InlineImageInfo>()
         val text = buildAnnotatedString {

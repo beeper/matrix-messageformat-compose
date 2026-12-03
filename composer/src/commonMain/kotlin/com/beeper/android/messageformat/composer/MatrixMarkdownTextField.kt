@@ -55,6 +55,7 @@ import com.beeper.android.messageformat.InlineImageInfo
 import com.beeper.android.messageformat.MatrixBodyDrawStyle
 import com.beeper.android.messageformat.MatrixBodyPreFormatStyle
 import com.beeper.android.messageformat.MatrixBodyStyledFormatter
+import com.beeper.android.messageformat.MatrixFormatOnTextRenderResult
 import com.beeper.android.messageformat.drawMatrixBodyBackgrounds
 import com.beeper.android.messageformat.matrixFormatOnTextRenderResult
 import com.beeper.android.messageformat.perLineBoundingBoxesForRange
@@ -127,9 +128,11 @@ fun MatrixMarkdownTextField(
         if (scrollsVertically) 0 else -scrollState.value,
         if (scrollsVertically) -scrollState.value else 0,
     )
+    val backgroundsCache = remember(drawStyle) { Ref<MatrixFormatOnTextRenderResult>() }
     val backgrounds = Modifier.drawBehind {
         val layout = layoutProvider?.invoke()?.takeIf(render::fits) ?: return@drawBehind
-        val result = matrixFormatOnTextRenderResult(render.displayText, drawStyle, layout)
+        val result = backgroundsCache.value?.takeIf { it.textLayoutResult === layout }
+            ?: matrixFormatOnTextRenderResult(render.displayText, drawStyle, layout).also { backgroundsCache.value = it }
         val offset = scrollOffset()
         translate(left = offset.x.toFloat(), top = offset.y.toFloat()) {
             drawMatrixBodyBackgrounds(drawStyle, result, render.interactionState)

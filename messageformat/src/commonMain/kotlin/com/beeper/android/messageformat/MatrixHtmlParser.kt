@@ -13,7 +13,6 @@ import androidx.compose.ui.text.withAnnotation
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.em
 import co.touchlab.kermit.Logger
-import com.googlecode.htmlcompressor.compressor.HtmlCompressor
 import kotlinx.collections.immutable.toPersistentMap
 import kotlinx.collections.immutable.toPersistentSet
 import kotlinx.serialization.json.Json
@@ -24,6 +23,15 @@ import org.jsoup.nodes.Node
 import org.jsoup.nodes.TextNode
 
 internal const val VERBOSE_DBG = false
+
+// Limits on what a table renders, since the grid composes rows x widest row cells
+internal const val MAX_TABLE_ROWS = 100
+internal const val MAX_TABLE_COLUMNS = 20
+internal const val MAX_TABLE_SLOTS = 1000
+// Tables nested deeper render their content as plain text
+internal const val MAX_TABLE_NESTING = 2
+// Elements nested deeper render their content as plain text, which also bounds how deeply annotations nest
+internal const val MAX_ELEMENT_DEPTH = 100
 
 const val MENTION_ROOM = "@room"
 
@@ -38,7 +46,6 @@ class MatrixHtmlParser(
     private val newlineDbg: Boolean = false,
 ) {
     private val log = Logger.withTag("MatrixBodyParser")
-    private val htmlCompressor = HtmlCompressor()
 
     // Note, some fields in here may actually mutable (mostly for numbered lists)
     private data class RenderContext(
@@ -51,6 +58,11 @@ class MatrixHtmlParser(
         val pendingBlankText: String? = null,
         val indentedBlockDepth: Int = 0,
         val currentAnnotationTags: List<String> = emptyList(),
+        val tableDepth: Int = 0,
+        val elementDepth: Int = 0,
+        val indention: BlockIndention? = null,
+        // Shared with table cells, which render in the same message
+        val scrollingCodeLines: ScrollingCodeLines = ScrollingCodeLines(style.maxScrollingCodeLines),
     ) {
         val shouldIgnoreWhitespace: Boolean
             get() = !preFormattedText && (unorderedListScope != null || orderedListScope != null)
@@ -65,6 +77,8 @@ class MatrixHtmlParser(
         val inlineTables: MutableMap<String, InlineTableInfo> = mutableMapOf(),
         val inlineCodeBlocks: MutableMap<String, InlineCodeBlockInfo> = mutableMapOf(),
         val expandableItems: MutableSet<Int> = mutableSetOf(),
+        // Builder length right after the last appended newline, to check for a trailing newline without copying the text
+        var newlineEnd: Int = -1,
     ) {
         fun toResult(text: AnnotatedString) = MatrixBodyParseResult(
             text = text,
@@ -86,6 +100,10 @@ class MatrixHtmlParser(
         var nextNumber: Int = 1,
     )
 
+    private class ScrollingCodeLines(
+        var remaining: Int,
+    )
+
     data class UnorderedListScope(
         val bullet: String,
     )
@@ -98,11 +116,7 @@ class MatrixHtmlParser(
     ): MatrixBodyParseResult {
         val ts = System.currentTimeMillis()
         if (input.isBlank()) return MatrixBodyParseResult(AnnotatedString(""))
-        val compressed = htmlCompressor.compress(input)
-            .replace("<br> ", "<br>")
-            .replace("<br/> ", "<br/>")
-            .replace("<p> ", "<p>")
-        val doc = Jsoup.parseBodyFragment(compressed)
+        val doc = Jsoup.parseBodyFragment(input.trim())
         val jsoupTs = System.currentTimeMillis()
         return parseHtml(doc, style, allowRoomMention).also {
             if (VERBOSE_DBG) {
@@ -134,7 +148,7 @@ class MatrixHtmlParser(
         allowRoomMention: Boolean,
     ): MatrixBodyParseResult {
         val annotatedString = buildAnnotatedString {
-            appendTextContent(input, RenderContext(style, allowRoomMention))
+            appendTextContent(input, RenderContext(style, allowRoomMention), RenderResultMeta())
         }
         return MatrixBodyParseResult(annotatedString)
     }
@@ -161,8 +175,13 @@ class MatrixHtmlParser(
         resultMeta: RenderResultMeta,
     ): PreviousRenderedInfo? {
         return when (node) {
-            is TextNode -> appendText(node, lookahead, previousRenderedInfo, ctx)
-            is Element -> appendElement(node, lookahead, previousRenderedInfo, ctx, resultMeta)
+            is TextNode -> appendText(node, lookahead, previousRenderedInfo, ctx, resultMeta)
+            is Element -> if (ctx.elementDepth >= MAX_ELEMENT_DEPTH) {
+                appendTextContent(if (ctx.preFormattedText) node.wholeText() else node.text(), ctx, resultMeta)
+                PreviousRenderedInfo()
+            } else {
+                appendElement(node, lookahead, previousRenderedInfo, ctx.copy(elementDepth = ctx.elementDepth + 1), resultMeta)
+            }
             else -> null
         }
     }
@@ -172,6 +191,7 @@ class MatrixHtmlParser(
         lookahead: Lookahead,
         previous: PreviousRenderedInfo?,
         ctx: RenderContext,
+        resultMeta: RenderResultMeta,
     ): PreviousRenderedInfo? {
         if (ctx.shouldIgnoreWhitespace && node.isBlank) {
             return null
@@ -196,67 +216,62 @@ class MatrixHtmlParser(
                 it
             }
         }
-        appendTextContent(text, ctx)
+        appendTextContent(text, ctx, resultMeta)
         return PreviousRenderedInfo()
     }
 
     private fun Builder.appendTextContent(
         text: String,
         ctx: RenderContext,
+        resultMeta: RenderResultMeta,
     ) {
         if (ctx.allowRoomMention && !ctx.preFormattedText && !ctx.inCodeBlock) {
             // Replace any occurrence of "@room" in the text with style.formatRoomMention()
             var currentIndex = 0
             var roomMentionIndex = text.indexOf(MENTION_ROOM)
             while (roomMentionIndex >= 0) {
-                appendPlaintextWithAutoFormat(text.substring(currentIndex, roomMentionIndex), ctx)
+                appendPlaintextWithAutoFormat(text.substring(currentIndex, roomMentionIndex), ctx, resultMeta)
                 withAnnotation(MatrixBodyAnnotations.ROOM_MENTION, "") {
-                    append(ctx.style.formatRoomMention())
+                    appendTracked(ctx.style.formatRoomMention(), resultMeta)
                 }
                 currentIndex = roomMentionIndex + MENTION_ROOM.length
                 roomMentionIndex = text.indexOf(MENTION_ROOM, currentIndex)
             }
-            appendPlaintextWithAutoFormat(text.substring(currentIndex, text.length), ctx)
+            appendPlaintextWithAutoFormat(text.substring(currentIndex, text.length), ctx, resultMeta)
         } else {
-            appendPlaintextWithAutoFormat(text, ctx)
+            appendPlaintextWithAutoFormat(text, ctx, resultMeta)
         }
     }
 
-    private fun Builder.applyTabFormat(source: String, ctx: RenderContext): String {
-        return if (ctx.style.formatTab != null) {
-            val initialOffsetInLine = toString().lastIndexOf('\n') + 1
-            buildString innerBuilder@{
-                var currentSourceIndex = 0
-                var tabSourceIndex = source.indexOf('\t')
-                while (tabSourceIndex >= 0) {
-                    this@innerBuilder.append(source.substring(currentSourceIndex, tabSourceIndex))
-                    // Was the last newline before or in this current text source?
-                    val indexInLine = this@innerBuilder.toString().lastIndexOf('\n').takeIf { it >= 0 }?.let {
-                        this@innerBuilder.length - it - 1
-                    } ?: (initialOffsetInLine + this@innerBuilder.length)
-                    this@innerBuilder.append(
-                        ctx.style.formatTab(
-                            ctx.currentAnnotationTags,
-                            indexInLine
-                        )
-                    )
-                    currentSourceIndex = tabSourceIndex + 1
-                    tabSourceIndex = source.indexOf('\t', currentSourceIndex)
-                }
-                this@innerBuilder.append(source.substring(currentSourceIndex, source.length))
+    private fun applyTabFormat(source: String, ctx: RenderContext): String {
+        val formatTab = ctx.style.formatTab ?: return source
+        if ('\t' !in source) return source
+        return buildString {
+            var lineStart = 0
+            fun appendSegment(text: CharSequence) {
+                val newline = text.lastIndexOf('\n')
+                if (newline >= 0) lineStart = length + newline + 1
+                append(text)
             }
-        } else {
-            source
+            var currentSourceIndex = 0
+            var tabSourceIndex = source.indexOf('\t')
+            while (tabSourceIndex >= 0) {
+                appendSegment(source.substring(currentSourceIndex, tabSourceIndex))
+                appendSegment(formatTab(ctx.currentAnnotationTags, length - lineStart))
+                currentSourceIndex = tabSourceIndex + 1
+                tabSourceIndex = source.indexOf('\t', currentSourceIndex)
+            }
+            append(source, currentSourceIndex, source.length)
         }
     }
 
-    private fun Builder.appendPlaintextWithAutoFormat(source: String, ctx: RenderContext): String {
+    private fun Builder.appendPlaintextWithAutoFormat(source: String, ctx: RenderContext, resultMeta: RenderResultMeta): String {
         val appendStart = length
 
         // Tab formatting
         val text = applyTabFormat(source, ctx)
 
-        append(text)
+        appendTracked(text, resultMeta)
 
         // Auto-linkification
         if (ctx.linkUrl == null && !ctx.preFormattedText && !ctx.inCodeBlock) {
@@ -271,7 +286,8 @@ class MatrixHtmlParser(
         resultMeta: RenderResultMeta,
     ): PreviousRenderedInfo {
         // No need to add additional newlines when adding a paragraph style!
-        withAnnotation(ctx, MatrixBodyAnnotations.HEADING, el.normalName()) { ctx ->
+        val attributes = HeadingAttributes(tag = el.normalName(), indention = ctx.indention)
+        withAnnotation(ctx, MatrixBodyAnnotations.HEADING, Json.encodeToString(attributes)) { ctx ->
             appendNodes(el.childNodes(), ctx, resultMeta) ?: PreviousRenderedInfo(nextShouldTrimBlank = true)
         }
         return PreviousRenderedInfo(nextShouldTrimBlank = true)
@@ -281,19 +297,31 @@ class MatrixHtmlParser(
         nodes: List<Node>,
         style: MatrixBodyPreFormatStyle,
         allowRoomMention: Boolean,
+        tableDepth: Int,
+        elementDepth: Int,
+        scrollingCodeLines: ScrollingCodeLines,
     ): MatrixBodyParseResult {
         val resultMeta = RenderResultMeta()
         val annotatedString = buildAnnotatedString {
-            appendNodes(nodes, RenderContext(style, allowRoomMention), resultMeta)
+            val ctx = RenderContext(
+                style,
+                allowRoomMention,
+                tableDepth = tableDepth,
+                elementDepth = elementDepth,
+                scrollingCodeLines = scrollingCodeLines,
+            )
+            appendNodes(nodes, ctx, resultMeta)
         }
         return resultMeta.toResult(annotatedString)
     }
 
     private fun Element.isScrollableCodeBlock(ctx: RenderContext): Boolean {
         return !newlineDbg &&
+            ctx.scrollingCodeLines.remaining > 0 &&
             childNodes().all { it is TextNode } &&
             siblingNodes().all { it is TextNode && it.wholeText.all { char -> char == '\n' } } &&
-            ctx.currentAnnotationTags.all { it in SCROLLABLE_CODE_BLOCK_PARENT_TAGS }
+            ctx.currentAnnotationTags.all { it in SCROLLABLE_CODE_BLOCK_PARENT_TAGS } &&
+            wholeText().removeSuffix("\n").split('\n').count { it.isNotEmpty() } <= ctx.scrollingCodeLines.remaining
     }
 
     private fun Builder.appendScrollableCodeBlock(
@@ -307,7 +335,7 @@ class MatrixHtmlParser(
         val lines = mutableListOf<String>()
         text.split('\n').forEachIndexed { index, line ->
             if (index > 0) {
-                append('\n')
+                appendTracked("\n", resultMeta)
             }
             if (line.isNotEmpty()) {
                 val lineId = "$id:$index"
@@ -321,6 +349,7 @@ class MatrixHtmlParser(
         }
         if (lines.isNotEmpty()) {
             resultMeta.inlineCodeBlocks[id] = InlineCodeBlockInfo(lines = lines, lineEnd = lineEndId)
+            ctx.scrollingCodeLines.remaining -= lines.size
         }
     }
 
@@ -349,19 +378,38 @@ class MatrixHtmlParser(
     private fun Element.parseTableInfo(
         ctx: RenderContext,
     ): InlineTableInfo {
+        val tableDepth = ctx.tableDepth + 1
         val caption = children().firstOrNull { it.normalName() == "caption" }?.let {
-            parseNodesToResult(it.childNodes(), ctx.style, ctx.allowRoomMention)
+            parseNodesToResult(it.childNodes(), ctx.style, ctx.allowRoomMention, tableDepth, ctx.elementDepth, ctx.scrollingCodeLines)
         }
-        val rows = tableRows().map { row ->
-            val cells = row.tableCells().map { cell ->
-                TableCellInfo(
-                    isHeader = cell.normalName() == "th",
-                    content = parseNodesToResult(cell.childNodes(), ctx.style, ctx.allowRoomMention),
-                )
+        val rowElements = tableRows()
+        val rows = mutableListOf<TableRowInfo>()
+        var columns = 0
+        var isTruncated = rowElements.size > MAX_TABLE_ROWS
+        for (row in rowElements.take(MAX_TABLE_ROWS)) {
+            val cellElements = row.tableCells()
+            if (cellElements.size > MAX_TABLE_COLUMNS) isTruncated = true
+            val keptCells = cellElements.take(MAX_TABLE_COLUMNS)
+            if ((rows.size + 1) * maxOf(columns, keptCells.size) > MAX_TABLE_SLOTS) {
+                isTruncated = true
+                break
             }
-            TableRowInfo(cells = cells)
+            columns = maxOf(columns, keptCells.size)
+            rows += TableRowInfo(
+                cells = keptCells.map { cell ->
+                    TableCellInfo(
+                        isHeader = cell.normalName() == "th",
+                        content = parseNodesToResult(cell.childNodes(), ctx.style, ctx.allowRoomMention, tableDepth, ctx.elementDepth, ctx.scrollingCodeLines),
+                    )
+                }
+            )
         }
-        return InlineTableInfo(rows = rows, caption = caption, indentionDepth = ctx.indentedBlockDepth)
+        return InlineTableInfo(
+            rows = rows,
+            caption = caption,
+            indentionDepth = ctx.indentedBlockDepth,
+            isTruncated = isTruncated,
+        )
     }
 
     private fun Builder.appendElement(
@@ -396,7 +444,7 @@ class MatrixHtmlParser(
             "code" -> {
                 val annotation = if (ctx.preFormattedText) MatrixBodyAnnotations.BLOCK_CODE else MatrixBodyAnnotations.INLINE_CODE
                 val nextPrevRenderInfo = withAnnotation(ctx, annotation, "") { ctx ->
-                    if (ctx.style.scrollCodeBlocks && ctx.preFormattedText && el.isScrollableCodeBlock(ctx)) {
+                    if (ctx.preFormattedText && el.isScrollableCodeBlock(ctx)) {
                         appendScrollableCodeBlock(el, ctx, resultMeta)
                         PreviousRenderedInfo()
                     } else {
@@ -438,7 +486,7 @@ class MatrixHtmlParser(
             // Block containers
             "p", "div" -> {
                 if (previousRenderedInfo?.nextShouldTrimBlank == false) {
-                    ensureNewlineSeparation("p1", null)
+                    ensureNewlineSeparation("p1", null, resultMeta)
                 }
                 val start = length
                 appendNodes(
@@ -455,9 +503,9 @@ class MatrixHtmlParser(
                     PreviousRenderedInfo()
                 } else {
                     if (!lookahead.hasImplicitNewline()) {
-                        appendNewline("p2")
+                        appendNewline("p2", resultMeta)
                         if (normalName == "p" && lookahead.firstNotEmpty()?.normalName() == "p") {
-                            appendNewline("p3")
+                            appendNewline("p3", resultMeta)
                         }
                     }
                     PreviousRenderedInfo(nextShouldTrimBlank = true)
@@ -465,7 +513,10 @@ class MatrixHtmlParser(
             }
             "blockquote" -> {
                 val blockDepth = ctx.indentedBlockDepth + 1
-                val innerCtx = ctx.copy(indentedBlockDepth = blockDepth)
+                val innerCtx = ctx.copy(
+                    indentedBlockDepth = blockDepth,
+                    indention = BlockIndention(MatrixBodyAnnotations.BLOCK_QUOTE, blockDepth),
+                )
                 withAnnotation(innerCtx, MatrixBodyAnnotations.BLOCK_QUOTE, blockDepth.toString()) { innerCtx ->
                     appendNodes(el.childNodes(), innerCtx, resultMeta) ?: PreviousRenderedInfo(nextShouldTrimBlank = true)
                 }
@@ -473,19 +524,19 @@ class MatrixHtmlParser(
             }
             "pre" -> {
                 if (previousRenderedInfo?.nextShouldTrimBlank == false) {
-                    ensureNewlineSeparation("pre1", null)
+                    ensureNewlineSeparation("pre1", null, resultMeta)
                 }
                 appendNodes(el.childNodes(), ctx.copy(preFormattedText = true), resultMeta) ?: PreviousRenderedInfo(nextShouldTrimBlank = true)
                 if (lookahead.shouldTrimEncompassingWhitespace()) {
                     PreviousRenderedInfo()
                 } else {
-                    ensureNewlineSeparation("pre2", lookahead)
+                    ensureNewlineSeparation("pre2", lookahead, resultMeta)
                     PreviousRenderedInfo(nextShouldTrimBlank = true)
                 }
             }
             "br" -> {
                 if (!lookahead.hasImplicitNewline()) {
-                    appendNewline("br")
+                    appendNewline("br", resultMeta)
                 } else if (previousRenderedInfo?.hasImplicitNewline == true) {
                     // Somehow two implicit newlines after each other with nothing in between
                     // cancel one of them out, unless we put *anything* in between?
@@ -496,7 +547,10 @@ class MatrixHtmlParser(
                 }
                 PreviousRenderedInfo(nextShouldTrimBlank = true)
             }
-            "table" -> {
+            "table" -> if (ctx.tableDepth >= MAX_TABLE_NESTING) {
+                appendTracked(ctx.style.formatTableFallback(el.parseTableInfo(ctx)), resultMeta)
+                PreviousRenderedInfo()
+            } else {
                 // No newline separation needed, since we should have a wrapping paragraph style
                 val tableInfo = el.parseTableInfo(ctx)
                 val fallback = ctx.style.formatTableFallback(tableInfo).ifEmpty { " " }
@@ -507,7 +561,7 @@ class MatrixHtmlParser(
                     // left/right positions (at least on desktop targets), breaking indention of
                     // tables in block quotes or lists, including their quote bar positioning
                     append("\u200B")
-                    appendInlineContent(id, fallback)
+                    appendInlineContentTracked(id, fallback, resultMeta)
                 }
                 resultMeta.inlineTables[id] = tableInfo
                 PreviousRenderedInfo(nextShouldTrimBlank = true, hasImplicitNewline = true)
@@ -515,13 +569,13 @@ class MatrixHtmlParser(
 
             // Horizontal divider line
             "hr" -> {
-                ensureNewlineSeparation("hr1", null)
+                ensureNewlineSeparation("hr1", null, resultMeta)
                 withAnnotation(MatrixBodyAnnotations.HORIZONTAL_RULE, "") {
                     // Ensure we get a bounding box via non-breakable space
                     append("\u00A0")
                 }
                 if (!lookahead.hasImplicitNewline()) {
-                    appendNewline("hr2")
+                    appendNewline("hr2", resultMeta)
                 }
                 PreviousRenderedInfo(nextShouldTrimBlank = true)
             }
@@ -560,10 +614,13 @@ class MatrixHtmlParser(
                     }
                     withAnnotation(ctx, annotation, Json.encodeToString(matrixLink)) { ctx ->
                         var previousRenderedInfo = PreviousRenderedInfo()
+                        val outerNewlineEnd = resultMeta.newlineEnd
+                        resultMeta.newlineEnd = -1
                         val content = buildAnnotatedString {
                             previousRenderedInfo = appendNodes(el.childNodes(), ctx.copy(linkUrl = href), resultMeta) ?: previousRenderedInfo
                         }
-                        append(format(content))
+                        resultMeta.newlineEnd = outerNewlineEnd
+                        appendTracked(format(content), resultMeta)
                         previousRenderedInfo
                     }
                 }
@@ -635,8 +692,13 @@ class MatrixHtmlParser(
                         depth = ctx.indentedBlockDepth,
                         bullet = bullet,
                     )
-                    withAnnotation(innerCtx, annotation, Json.encodeToString(attributes)) { innerCtx ->
-                        append(bullet)
+                    val itemCtx = if (attributes.depth > 0) {
+                        innerCtx.copy(indention = BlockIndention(annotation, attributes.depth, bullet))
+                    } else {
+                        innerCtx
+                    }
+                    withAnnotation(itemCtx, annotation, Json.encodeToString(attributes)) { innerCtx ->
+                        appendTracked(bullet, resultMeta)
                         appendNodes(el.childNodes(), innerCtx, resultMeta)
                             ?: PreviousRenderedInfo(nextShouldTrimBlank = true)
                     }
@@ -654,7 +716,7 @@ class MatrixHtmlParser(
                     val id = inlineImageInfo.id
                     val start = length
                     // Actual inline content
-                    appendInlineContent(id, ctx.style.formatInlineImageFallback(inlineImageInfo))
+                    appendInlineContentTracked(id, ctx.style.formatInlineImageFallback(inlineImageInfo), resultMeta)
                     resultMeta.inlineImages[id] = inlineImageInfo
                     // Allow easy lookup of all inline content via string annotations
                     addStringAnnotation(MatrixBodyAnnotations.INLINE_IMAGE, id, start, length)
@@ -682,22 +744,23 @@ class MatrixHtmlParser(
                     } else {
                         val revealId = length
                         resultMeta.expandableItems.add(revealId)
+                        val detailsAttributes = Json.encodeToString(DetailsAttributes(revealId, ctx.indention))
                         var innerPrevRenderInfo: PreviousRenderedInfo? = previousRenderedInfo
                         if (preSummary.isNotEmpty()) {
-                            withAnnotation(ctx, MatrixBodyAnnotations.DETAILS_CONTENT, revealId.toString()) { ctx ->
+                            withAnnotation(ctx, MatrixBodyAnnotations.DETAILS_CONTENT, detailsAttributes) { ctx ->
                                 innerPrevRenderInfo = appendNodes(preSummary, ctx, resultMeta, innerPrevRenderInfo)
                                 innerPrevRenderInfo ?: PreviousRenderedInfo()
                             }
                         }
-                        withAnnotation(ctx, MatrixBodyAnnotations.DETAILS_SUMMARY, revealId.toString()) { ctx ->
-                            append(ctx.style.detailsSummaryIndicatorPlaceholder)
+                        withAnnotation(ctx, MatrixBodyAnnotations.DETAILS_SUMMARY, detailsAttributes) { ctx ->
+                            appendTracked(ctx.style.detailsSummaryIndicatorPlaceholder, resultMeta)
                             innerPrevRenderInfo = appendNodes(listOf(summary), ctx, resultMeta, innerPrevRenderInfo)
                             innerPrevRenderInfo ?: PreviousRenderedInfo()
                         }
                         // Details summary is commonly handled via paragraph style, so trim blanks
                         innerPrevRenderInfo = PreviousRenderedInfo(nextShouldTrimBlank = true)
                         if (postSummary.isNotEmpty()) {
-                            withAnnotation(ctx, MatrixBodyAnnotations.DETAILS_CONTENT, revealId.toString()) { ctx ->
+                            withAnnotation(ctx, MatrixBodyAnnotations.DETAILS_CONTENT, detailsAttributes) { ctx ->
                                 innerPrevRenderInfo = appendNodes(postSummary, ctx, resultMeta, innerPrevRenderInfo)
                                 innerPrevRenderInfo ?: PreviousRenderedInfo()
                             }
@@ -721,9 +784,10 @@ class MatrixHtmlParser(
         }
     }
 
+    private fun Lookahead.firstNonBlank(): Node? = firstOrNull { it !is TextNode || !it.isBlank }
+
     private fun Lookahead.shouldTrimEncompassingWhitespace(): Boolean {
-        return when (val it = firstOrNull()) {
-            is TextNode -> it.isBlank && subList(1, size).shouldTrimEncompassingWhitespace()
+        return when (val it = firstNonBlank()) {
             is Element -> when (it.normalName()) {
                 "b", "strong",
                 "i", "em",
@@ -748,8 +812,7 @@ class MatrixHtmlParser(
      * This does *not* include *explicit* newlines e.g. via <br> or <p> tags.
      */
     private fun Lookahead.hasImplicitNewline(): Boolean {
-        return when (val it = firstOrNull()) {
-            is TextNode -> it.isBlank && subList(1, size).hasImplicitNewline()
+        return when (val it = firstNonBlank()) {
             is Element -> when (it.normalName()) {
                 "ul",
                 "ol",
@@ -777,25 +840,35 @@ class MatrixHtmlParser(
     }
 
     // Append a newline if the builder does not already end with one and is not empty
-    private fun Builder.ensureNewlineSeparation(debugStr: String, lookahead: Lookahead?) {
-        val current = toAnnotatedString()
-        if (current.paragraphStyles.any { it.end == current.length }) {
-            // Just finished a paragraph, no need to add a newline
-            return
-        }
+    private fun Builder.ensureNewlineSeparation(debugStr: String, lookahead: Lookahead?, resultMeta: RenderResultMeta) {
         if (lookahead?.hasImplicitNewline() == true) {
             return
         }
-        if (current.isNotEmpty() && !current.text.endsWith('\n')) appendNewline(debugStr)
+        if (length > 0 && length != resultMeta.newlineEnd) appendNewline(debugStr, resultMeta)
     }
 
-    private fun Builder.appendNewline(debugStr: String) {
+    private fun Builder.appendNewline(debugStr: String, resultMeta: RenderResultMeta) {
         if (newlineDbg) {
             append("[")
             append(debugStr)
             append("]")
         }
-        append("\n")
+        appendTracked("\n", resultMeta)
+    }
+
+    private fun Builder.appendTracked(text: String, resultMeta: RenderResultMeta) {
+        append(text)
+        if (text.endsWith('\n')) resultMeta.newlineEnd = length
+    }
+
+    private fun Builder.appendInlineContentTracked(id: String, alternateText: String, resultMeta: RenderResultMeta) {
+        appendInlineContent(id, alternateText)
+        if (alternateText.endsWith('\n')) resultMeta.newlineEnd = length
+    }
+
+    private fun Builder.appendTracked(text: AnnotatedString, resultMeta: RenderResultMeta) {
+        append(text)
+        if (text.text.endsWith('\n')) resultMeta.newlineEnd = length
     }
 
     /**

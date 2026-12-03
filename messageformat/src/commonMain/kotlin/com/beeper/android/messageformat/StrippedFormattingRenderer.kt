@@ -3,14 +3,13 @@ package com.beeper.android.messageformat
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.ParagraphStyle
-import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.sp
 import co.touchlab.kermit.Logger
 import kotlinx.serialization.json.Json
 
 open class MatrixBodyToPlaintextFormatter : MatrixBodyStyledFormatter() {
-    override fun formatHeading(tag: String, context: FormatContext) = listOf(ParagraphStyle())
+    override fun formatHeading(attributes: HeadingAttributes, context: FormatContext) = listOf(ParagraphStyle())
     override fun formatSpan(attributes: SpanAttributes, context: FormatContext) = null
     override fun formatInlineCode(context: FormatContext) = null
     override fun formatCodeBlock(context: FormatContext) = null
@@ -24,8 +23,8 @@ open class MatrixBodyToPlaintextFormatter : MatrixBodyStyledFormatter() {
     override fun formatOrderedListItem(attributes: ListItemAttributes, context: FormatContext) = listOf(ParagraphStyle())
     override fun formatTable(depth: Int, context: FormatContext) = listOf(ParagraphStyle())
     override fun tableIndention(depth: Int): TextUnit = 0.sp
-    override fun formatDetailsSummary(revealId: Int, context: FormatContext) = listOf(ParagraphStyle())
-    override fun formatDetailsContent(revealId: Int, context: FormatContext) = listOf(ParagraphStyle())
+    override fun formatDetailsSummary(attributes: DetailsAttributes, context: FormatContext) = listOf(ParagraphStyle())
+    override fun formatDetailsContent(attributes: DetailsAttributes, context: FormatContext) = listOf(ParagraphStyle())
 }
 
 object StrippedFormattingRenderer {
@@ -82,6 +81,8 @@ object StrippedFormattingRenderer {
             .applyStyle(parseResult, MatrixFormatInteractionState(parseResult.expandableItems, mutableStateOf(emptySet())))
             .stripDetailsContent()
             .ensureParagraphItemNewlines()
+            // Spoilers are redacted first, because replaced images lose the enclosing spoiler annotation.
+            .stripMatrixSpoilers(spoilerReplacement)
             .let {
                 if (inlineImageReplacement != null) {
                     it.replaceInlineImages(parseResult.inlineImages, inlineImageReplacement)
@@ -89,7 +90,6 @@ object StrippedFormattingRenderer {
                     it
                 }
             }
-            .stripMatrixSpoilers(spoilerReplacement)
     }
 
     fun AnnotatedString.stripMatrixSpoilers(
@@ -128,15 +128,71 @@ object StrippedFormattingRenderer {
         AnnotatedString(inlineImageReplacement(info))
     }
 
-    private fun AnnotatedString.ensureParagraphItemNewlines() = replaceAnnotationContent(
-        paragraphStyles,
-        recurse = true,
-    ) { content, _, _ ->
-        buildAnnotatedString {
-            append("\n")
-            append(content)
-            append("\n")
+    /** Surrounds the content of every paragraph with newlines, also when paragraphs are nested. */
+    private fun AnnotatedString.ensureParagraphItemNewlines(): AnnotatedString {
+        val ranges = paragraphStyles.sortedWith(compareBy({ it.start }, { -it.end }))
+        if (ranges.isEmpty()) return this
+        // Paragraphs that partially overlap their enclosing one, or duplicate its bounds, are ignored
+        val open = ArrayDeque<AnnotatedString.Range<ParagraphStyle>>()
+        val newlineOffsets = mutableListOf<Int>()
+        for (range in ranges) {
+            while (open.isNotEmpty() && open.last().end <= range.start) open.removeLast()
+            val parent = open.lastOrNull()
+            if (parent != null && (range.end > parent.end || (range.start == parent.start && range.end == parent.end))) continue
+            open.addLast(range)
+            newlineOffsets += range.start
+            newlineOffsets += range.end
         }
+        newlineOffsets.sort()
+        val newText = buildString(length + newlineOffsets.size) {
+            var cursor = 0
+            for (offset in newlineOffsets) {
+                append(text, cursor, offset)
+                append('\n')
+                cursor = offset
+            }
+            append(text, cursor, text.length)
+        }
+        fun newlinesBefore(offset: Int, inclusive: Boolean): Int {
+            var low = 0
+            var high = newlineOffsets.size
+            while (low < high) {
+                val mid = (low + high) / 2
+                if (newlineOffsets[mid] < offset || (inclusive && newlineOffsets[mid] == offset)) low = mid + 1 else high = mid
+            }
+            return low
+        }
+        // Annotations get split at the inserted newlines, so replacing their content later keeps the newlines
+        val annotations = mutableListOf<AnnotatedString.Range<out AnnotatedString.Annotation>>()
+        for (annotation in allAnnotations()) {
+            if (annotation.start == annotation.end) {
+                val offset = annotation.start + newlinesBefore(annotation.start, inclusive = true)
+                annotations += annotation.copy(start = offset, end = offset)
+                continue
+            }
+            var partStart = annotation.start
+            var index = newlinesBefore(annotation.start, inclusive = true)
+            while (true) {
+                val partEnd = newlineOffsets.getOrNull(index)?.takeIf { it < annotation.end } ?: annotation.end
+                annotations += annotation.copy(
+                    start = partStart + newlinesBefore(partStart, inclusive = true),
+                    end = partEnd + newlinesBefore(partEnd, inclusive = false),
+                )
+                if (partEnd == annotation.end) break
+                partStart = partEnd
+                while (index < newlineOffsets.size && newlineOffsets[index] == partEnd) index++
+            }
+        }
+        return AnnotatedString(newText, annotations)
+    }
+
+    private fun AnnotatedString.allAnnotations(): List<AnnotatedString.Range<out AnnotatedString.Annotation>> {
+        val annotations = mutableListOf<AnnotatedString.Range<out AnnotatedString.Annotation>>()
+        flatMapAnnotations {
+            annotations += it
+            emptyList()
+        }
+        return annotations
     }
 
     fun AnnotatedString.replaceAnnotationContent(
@@ -148,48 +204,62 @@ object StrippedFormattingRenderer {
         replacement = { content, _, annotation -> replacement(content, annotation) },
     )
 
+    /**
+     * Replaces the content of each of [annotationRanges], skipping ranges that overlap an earlier one.
+     * Other annotations get clipped to the text that is kept.
+     */
     fun <T> AnnotatedString.replaceAnnotationContent(
         annotationRanges: List<AnnotatedString.Range<T>>,
-        recurse: Boolean = false,
         replacement: (content: AnnotatedString, annotationKey: String, annotation: T) -> AnnotatedString,
     ): AnnotatedString {
-        val ranges = annotationRanges.sortedWith(compareBy({ it.start }, { -it.end }))
-        if (ranges.isEmpty()) return this
+        val replaced = mutableListOf<AnnotatedString.Range<T>>()
+        for (range in annotationRanges.sortedWith(compareBy({ it.start }, { -it.end }))) {
+            if (range.start >= (replaced.lastOrNull()?.end ?: 0)) replaced += range
+        }
+        if (replaced.isEmpty()) return this
 
-        return buildAnnotatedString {
-            var cursor = 0
-
-            for (r in ranges) {
-                // Skip overlapping/contained ranges
-                if (r.start < cursor) continue
-
-                if (cursor < r.start) {
-                    append(subSequence(cursor, r.start))
-                }
-
-                if (recurse) {
-                    val containedRanges = annotationRanges.filter {
-                        it.start >= r.start
-                                && it.end <= r.end
-                                && (it.start != r.start || it.end != r.end)
-                    }.map { it.copy(start = it.start - r.start, end = it.end - r.start) }
-                    append(
-                        replacement(
-                            subSequence(r.start, r.end).replaceAnnotationContent(containedRanges, true, replacement),
-                            r.tag,
-                            r.item
-                        )
-                    )
-                } else {
-                    append(replacement(subSequence(r.start, r.end), r.tag, r.item))
-                }
-
-                cursor = r.end
+        // Split every annotation into the parts outside and inside the replaced ranges
+        val keptParts = mutableListOf<Pair<Int, AnnotatedString.Range<out AnnotatedString.Annotation>>>()
+        val contentParts = List(replaced.size) { mutableListOf<AnnotatedString.Range<out AnnotatedString.Annotation>>() }
+        for (annotation in allAnnotations()) {
+            // Index of the first replaced range that ends after the annotation starts
+            var index = replaced.binarySearch { if (it.end <= annotation.start) -1 else 1 }.let { -it - 1 }
+            var cursor = annotation.start
+            while (index < replaced.size && replaced[index].start < annotation.end) {
+                val range = replaced[index]
+                if (cursor < range.start) keptParts += index to annotation.copy(start = cursor, end = range.start)
+                val contentStart = maxOf(annotation.start, range.start)
+                val contentEnd = minOf(annotation.end, range.end)
+                contentParts[index] += annotation.copy(start = contentStart - range.start, end = contentEnd - range.start)
+                cursor = range.end
+                index++
             }
-
-            if (cursor < text.length) {
-                append(subSequence(cursor, text.length))
+            if (cursor < annotation.end || (annotation.start == annotation.end && cursor == annotation.start)) {
+                keptParts += index to annotation.copy(start = cursor, end = annotation.end)
             }
         }
+
+        val text = StringBuilder()
+        val replacementAnnotations = mutableListOf<AnnotatedString.Range<out AnnotatedString.Annotation>>()
+        // shifts[i] is how far the kept text between replaced ranges i - 1 and i moves
+        val shifts = IntArray(replaced.size + 1)
+        var cursor = 0
+        replaced.forEachIndexed { index, range ->
+            text.append(this.text, cursor, range.start)
+            val content = AnnotatedString(this.text.substring(range.start, range.end), contentParts[index])
+            val result = replacement(content, range.tag, range.item)
+            val resultStart = text.length
+            text.append(result.text)
+            result.allAnnotations().mapTo(replacementAnnotations) {
+                it.copy(start = it.start + resultStart, end = it.end + resultStart)
+            }
+            cursor = range.end
+            shifts[index + 1] = text.length - cursor
+        }
+        text.append(this.text, cursor, this.text.length)
+        val annotations = keptParts.map { (index, part) ->
+            part.copy(start = part.start + shifts[index], end = part.end + shifts[index])
+        } + replacementAnnotations
+        return AnnotatedString(text.toString(), annotations)
     }
 }

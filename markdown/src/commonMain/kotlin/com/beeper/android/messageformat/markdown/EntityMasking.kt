@@ -36,10 +36,14 @@ internal class EntityMasking private constructor(
         /** A character like those that stand for entities while markdown is parsed. */
         val PLACEHOLDER = PRIVATE_USE.first
 
-        fun mask(text: String, entities: List<MatrixInlineEntity>): EntityMasking {
+        /** Returns null if [text] leaves fewer unused private-use characters than there are [entities]. */
+        fun mask(text: String, entities: List<MatrixInlineEntity>): EntityMasking? {
             val taken = text.filter { it in PRIVATE_USE }.toSet()
             val candidates = PRIVATE_USE.asSequence().filter { it !in taken }.iterator()
-            val placeholders = CharArray(entities.size) { candidates.next() }
+            val placeholders = CharArray(entities.size) {
+                if (!candidates.hasNext()) return null
+                candidates.next()
+            }
             val masked = StringBuilder(text)
             entities.forEachIndexed { index, entity ->
                 for (offset in entity.start until entity.end) masked.setCharAt(offset, placeholders[index])

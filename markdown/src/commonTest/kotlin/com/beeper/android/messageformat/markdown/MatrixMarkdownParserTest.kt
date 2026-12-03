@@ -2,6 +2,9 @@ package com.beeper.android.messageformat.markdown
 
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertTrue
+import kotlin.time.Duration.Companion.seconds
+import kotlin.time.measureTime
 
 class MatrixMarkdownParserTest {
 
@@ -34,6 +37,26 @@ class MatrixMarkdownParserTest {
         assertEquals("_~hello there :)~", html("_~hello there :)~"))
         assertEquals("~one two~", html("~one two~"))
         assertEquals("a ~~~one two~~~", html("a ~~~one two~~~"))
+    }
+
+    @Test
+    fun fencesCloseOnlyWithAtLeastTheirDelimiter() {
+        assertEquals("<p>~~~a b</p><pre><code>code\n</code></pre>", html("~~~a b\n```\ncode\n```"))
+        assertEquals("````<br>x<br>```", html("````\nx\n```"))
+        assertEquals("<pre><code>x\n</code></pre>", html("```\nx\n````"))
+        assertEquals(
+            "<ul><li><pre><code>x\n</code></pre></li></ul><p>```<br>y</p>",
+            html("- ```\n  x\n  ```\n```\ny"),
+        )
+    }
+
+    @Test
+    fun unclosedFencesParseInLinearTime() {
+        listOf("```x y\n", "> ```x y\n", "```x y\n> ```x y\n").forEach { line ->
+            val markdown = line.repeat(20_000)
+            val duration = measureTime { MatrixMarkdownParser(MarkdownFeature.ALL).annotateSource(markdown) }
+            assertTrue(duration < 2.seconds, "took $duration")
+        }
     }
 
     @Test
@@ -130,5 +153,33 @@ class MatrixMarkdownParserTest {
     fun listsFollowTheirOwnFeature() {
         assertEquals("- a<br>- b", html("- a\n- b", setOf(MarkdownFeature.ORDERED_LIST)))
         assertEquals("1. a<br>2. b", html("1. a\n2. b", setOf(MarkdownFeature.UNORDERED_LIST)))
+    }
+
+    @Test
+    fun tableRowsArePaddedToTheHeader() {
+        assertEquals(
+            "<table><thead><tr><th>a</th><th>b</th></tr></thead><tbody><tr><td>1</td><td></td></tr></tbody></table>",
+            html("| a | b |\n|:--|--:|\n| 1 |"),
+        )
+    }
+
+    @Test
+    fun tableRowPaddingIsBoundedByInputSize() {
+        val columns = 3000
+        val markdown = "|" + "a|".repeat(columns) + "\n|" + "-|".repeat(columns) + "\n" + "|1|\n".repeat(3000)
+        val output = html(markdown)
+        assertTrue(output.length < markdown.length * 20, "output length ${output.length}")
+    }
+
+    @Test
+    fun characterReferencesBeyondUnicodeStayLiteralInLinks() {
+        listOf("&#x80000000;", "&#xFFFFFFFF;", "&#99999999;").forEach { reference ->
+            val escaped = "&amp;" + reference.substring(1)
+            assertEquals("<a href=\"https://a.b/$escaped\" title=\"$escaped\">x</a>", html("[x](https://a.b/$reference \"$reference\")"))
+            assertEquals("<a href=\"https://a.b/$escaped\">https://a.b/$escaped</a>", html("<https://a.b/$reference>"))
+            assertTrue(html("![x](mxc://a.b/c \"$reference\")").contains("title=\"$escaped\""))
+            assertTrue(html("[a]: https://a.b/$reference\n\n[a]").isNotEmpty())
+            MatrixMarkdownParser(MarkdownFeature.ALL).annotateSource("[x](https://a.b/$reference) <https://a.b/$reference>")
+        }
     }
 }
