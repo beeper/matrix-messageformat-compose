@@ -70,7 +70,7 @@ private class DepthLimitedParser(private val parser: SequentialParser) : Sequent
         val kept = result.parsedNodes
             .sortedWith(compareBy<SequentialParser.Node> { it.range.first }.thenByDescending { it.range.last })
             .filterTo(HashSet()) { node ->
-                while (enclosing.isNotEmpty() && enclosing.last().last < node.range.first) enclosing.removeAt(enclosing.lastIndex)
+                while (enclosing.isNotEmpty() && enclosing.last().last <= node.range.first) enclosing.removeAt(enclosing.lastIndex)
                 (enclosing.size < MAX_NESTING_DEPTH).also { if (it) enclosing += node.range }
             }
         val limited = SequentialParser.ParsingResultBuilder().withNodes(result.parsedNodes.filter { it in kept })

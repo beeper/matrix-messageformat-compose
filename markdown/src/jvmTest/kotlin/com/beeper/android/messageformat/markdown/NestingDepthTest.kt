@@ -51,4 +51,13 @@ class NestingDepthTest {
         assertEquals(MAX_NESTING_DEPTH, list.split("<ul>").size - 1)
         assertTrue("- - x" in list)
     }
+
+    @Test
+    fun adjacentSpansAreNotNested() {
+        val html = parser.toHtml("*a*_b_".repeat(MAX_NESTING_DEPTH))
+        assertEquals(2 * MAX_NESTING_DEPTH, html.split("<em>").size - 1)
+        val mixed = parser.toHtml("||a||~~b~~".repeat(MAX_NESTING_DEPTH))
+        assertEquals(MAX_NESTING_DEPTH, mixed.split("<span data-mx-spoiler>").size - 1)
+        assertEquals(MAX_NESTING_DEPTH, mixed.split("<del>").size - 1)
+    }
 }
