@@ -83,7 +83,7 @@ internal class MarkdownEscaper(
         val escapesFirst = when {
             has(MarkdownFeature.HEADING) && char == '#' -> HEADING_START.matchesAt(line, 0)
             has(MarkdownFeature.BLOCKQUOTE) && char == '>' -> true
-            has(MarkdownFeature.HORIZONTAL_RULE) && THEMATIC_BREAK.matches(line) -> true
+            has(MarkdownFeature.HORIZONTAL_RULE) && isThematicBreak(line) -> true
             lists && char in "-*+" -> line.length == 1 || line[1] == ' ' || line[1] == '\t'
             has(MarkdownFeature.CODE_BLOCK) && (line.startsWith("```") || line.startsWith("~~~")) -> true
             else -> false
@@ -141,9 +141,27 @@ internal class MarkdownEscaper(
 
     private fun Char?.isBlank() = this == null || isWhitespace()
 
+    /**
+     * Whether [line], which starts with its content, is three or more of the same `-`, `*` or `_` with only spaces
+     * and tabs between them. A regex with a back reference recurses once per character and overflows the stack
+     * on long lines.
+     */
+    private fun isThematicBreak(line: String): Boolean {
+        val char = line[0]
+        if (char !in "-*_") return false
+        var count = 0
+        for (c in line) {
+            when (c) {
+                char -> count++
+                ' ', '\t' -> {}
+                else -> return false
+            }
+        }
+        return count >= 3
+    }
+
     private companion object {
         val HEADING_START = Regex("""#{1,6}(?:[ \t]|$)""")
-        val THEMATIC_BREAK = Regex("""([-*_])(?:[ \t]*\1){2,}[ \t]*""")
         val ORDERED_LIST_START = Regex("""\d{1,9}([.)])(?:[ \t]|$)""")
     }
 }

@@ -43,6 +43,7 @@ class HtmlToMarkdownLimitsTest {
             "<div>".repeat(5_000) + "x" + "</div>".repeat(5_000),
             "<span>".repeat(5_000) + "x" + "</span>".repeat(5_000),
             "<b><i><del><span data-mx-spoiler>".repeat(1_000) + "x" + "</span></del></i></b>".repeat(1_000),
+            "- ".repeat(30_000) + "x",
         ).forEach { html ->
             onSmallStack { assertFast { convertAndUse(html) } }
         }
@@ -63,6 +64,14 @@ class HtmlToMarkdownLimitsTest {
         val depth = MAX_ELEMENT_DEPTH + 5
         val html = "<span>".repeat(depth) + "<b>x</b> y" + "</span>".repeat(depth)
         assertEquals("x y", parser.fromHtml(html).text)
+    }
+
+    @Test
+    fun scansMatchTheRulesTheyReplace() {
+        assertEquals("a b  c\td", parser.fromHtml("a \n\t\r\n b  c\td").text)
+        assertEquals("\\- - -", parser.fromHtml("- - -").text)
+        assertEquals("\\* * *", parser.fromHtml("* * *").text)
+        assertEquals("a - - -", parser.fromHtml("a - - -").text)
     }
 
     @Test
@@ -91,6 +100,8 @@ class HtmlToMarkdownLimitsTest {
             "<blockquote>" + "<a href=\"https://matrix.to/#/@a:b.c\">A</a>*<br>".repeat(1_200) + "</blockquote>",
             "<blockquote>".repeat(MAX_NESTING_DEPTH) + "a*b<br>".repeat(6_000) + "</blockquote>".repeat(MAX_NESTING_DEPTH),
             "https://e.org/a* ".repeat(3_700),
+            " ".repeat(60_000) + "x",
+            "<img src=\"https://e.org/a\" alt=\"" + " ".repeat(60_000) + "x\">",
         ).forEach { html -> assertFast { convertAndUse(html) } }
     }
 }

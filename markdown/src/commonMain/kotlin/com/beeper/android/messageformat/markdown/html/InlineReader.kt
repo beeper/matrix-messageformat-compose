@@ -145,6 +145,25 @@ internal class InlineReader(
     }
 }
 
-private fun String.collapseLineBreaks() = replace(LINE_BREAK_WHITESPACE, " ")
+/** Replaces each run of whitespace that has a line break with one space. A regex would backtrack quadratically on long runs. */
+private fun String.collapseLineBreaks(): String {
+    if (none { it == '\n' || it == '\r' }) return this
+    val result = StringBuilder(length)
+    var index = 0
+    while (index < length) {
+        if (!this[index].isLineWhitespace()) {
+            result.append(this[index++])
+            continue
+        }
+        val start = index
+        var hasLineBreak = false
+        while (index < length && this[index].isLineWhitespace()) {
+            if (this[index] == '\n' || this[index] == '\r') hasLineBreak = true
+            index++
+        }
+        if (hasLineBreak) result.append(' ') else result.append(this, start, index)
+    }
+    return result.toString()
+}
 
-private val LINE_BREAK_WHITESPACE = Regex("""[ \t]*[\r\n]+[ \t\r\n]*""")
+private fun Char.isLineWhitespace() = this == ' ' || this == '\t' || this == '\n' || this == '\r'
