@@ -26,23 +26,23 @@ import com.beeper.android.messageformat.markdown.MatrixMarkdownContent
  * aligned through every edit.
  */
 class MatrixMarkdownTextFieldState(
-    initialText: String = "",
-    initialEntities: List<MatrixInlineEntity> = emptyList(),
-    initialSelection: TextRange = TextRange(initialText.length),
+    initialContent: MatrixMarkdownContent,
+    initialSelection: TextRange = TextRange(initialContent.text.length),
 ) {
 
     constructor(
-        initialContent: MatrixMarkdownContent,
-        initialSelection: TextRange = TextRange(initialContent.text.length),
-    ) : this(initialContent.text, initialContent.entities, initialSelection)
+        initialText: String = "",
+        initialEntities: List<MatrixInlineEntity> = emptyList(),
+        initialSelection: TextRange = TextRange(initialText.length),
+    ) : this(MatrixMarkdownContent(initialText, initialEntities), initialSelection)
 
     /** Not public, so that undo and redo are the only edits that do not go through this class. */
-    internal val textFieldState = TextFieldState(initialText, initialSelection)
+    internal val textFieldState = TextFieldState(initialContent.text, initialSelection)
 
     private val history = ContentHistory()
 
     /** The content as of the last edit other than undo and redo. */
-    private var aligned by mutableStateOf(MatrixMarkdownContent(initialText, initialEntities))
+    private var aligned by mutableStateOf(initialContent)
 
     /** What [contentFor] made of [aligned] after undo or redo. */
     private var realigned: MatrixMarkdownContent? = null
@@ -58,7 +58,7 @@ class MatrixMarkdownTextFieldState(
 
     val undoState: UndoState get() = textFieldState.undoState
 
-    private var marked by mutableStateOf(Marks(initialText, emptyList()))
+    private var marked by mutableStateOf(Marks(initialContent.text, emptyList()))
 
     /**
      * The marks from [setMarks], which have followed the text since as [ComposerTextMark] describes. Undo and
