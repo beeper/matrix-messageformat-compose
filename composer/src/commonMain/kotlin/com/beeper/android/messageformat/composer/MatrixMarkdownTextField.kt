@@ -191,7 +191,7 @@ fun MatrixMarkdownTextField(
         scrollState = scrollState,
         decorator = { innerTextField ->
             val decorated: @Composable () -> Unit = {
-                Box(backgrounds.then(markClicks).clipToBounds()) {
+                Box(backgrounds.then(markClicks).clipToBounds(), propagateMinConstraints = true) {
                     if (placeholder != null && state.text.isEmpty()) placeholder()
                     innerTextField()
                     if (imageContent != null) {
