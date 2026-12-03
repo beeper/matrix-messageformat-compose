@@ -31,6 +31,11 @@ class MatrixMarkdownTextFieldState(
     initialSelection: TextRange = TextRange(initialText.length),
 ) {
 
+    constructor(
+        initialContent: MatrixMarkdownContent,
+        initialSelection: TextRange = TextRange(initialContent.text.length),
+    ) : this(initialContent.text, initialContent.entities, initialSelection)
+
     /** Not public, so that undo and redo are the only edits that do not go through this class. */
     internal val textFieldState = TextFieldState(initialText, initialSelection)
 
@@ -295,6 +300,13 @@ fun rememberMatrixMarkdownTextFieldState(
 ): MatrixMarkdownTextFieldState = rememberSaveable(saver = MatrixMarkdownTextFieldState.Saver) {
     MatrixMarkdownTextFieldState(initialText, initialEntities)
 }
+
+/** Remembers a [MatrixMarkdownTextFieldState] that is saved and restored with the composition. */
+@Composable
+fun rememberMatrixMarkdownTextFieldState(initialContent: MatrixMarkdownContent): MatrixMarkdownTextFieldState =
+    rememberSaveable(saver = MatrixMarkdownTextFieldState.Saver) {
+        MatrixMarkdownTextFieldState(initialContent)
+    }
 
 private fun MatrixMarkdownContent.entitiesAfterChangeTo(text: String): List<MatrixInlineEntity> =
     EntityReconciler.reconcileUnobserved(entities, this.text, text)
