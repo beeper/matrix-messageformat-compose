@@ -66,9 +66,9 @@ import kotlin.math.roundToInt
 
 /**
  * A text field that formats markdown in place, as [features] allow.
- * Custom emotes show as the [inlineContent] for their images draws them, sized by its placeholders, like the
- * inline images of a message: it gets each emote's [MatrixInlineEntity.CustomEmote.toInlineImageInfo], keyed by
- * [MatrixInlineEntity.CustomEmote.inlineImageId]. Without [inlineContent], emotes show as their text.
+ * Inline images, such as custom emotes, are drawn by [inlineContent] and sized by its placeholders, like the inline
+ * images of a message. It gets the [MatrixInlineEntity.InlineImage.image] of each, keyed by [InlineImageInfo.id].
+ * Without [inlineContent], inline images show as their text.
  * [drawMark] draws the marks of [state], which do not show without it. It draws behind the text, once per
  * line a mark is on, given where the mark is on that line and the line's baseline. [onMarkClick] is told of
  * a tap on a mark, but not of a drag or long press, with the bounds of the mark on the tapped line. The tap
@@ -103,17 +103,17 @@ fun MatrixMarkdownTextField(
     val density = LocalDensity.current
     val textMeasurer = rememberTextMeasurer()
     val entities = state.entities
-    val emoteImages = remember(entities) {
-        entities.filterIsInstance<MatrixInlineEntity.CustomEmote>().associate { it.inlineImageId to it.toInlineImageInfo() }
+    val imageInfos = remember(entities) {
+        entities.filterIsInstance<MatrixInlineEntity.InlineImage>().associate { it.image.id to it.image }
     }
-    val emoteContent = inlineContent?.invoke(emoteImages)
-    val currentEmoteContent by rememberUpdatedState(emoteContent)
+    val imageContent = inlineContent?.invoke(imageInfos)
+    val currentImageContent by rememberUpdatedState(imageContent)
     val renderer = remember(parser, formatter, textStyle, textMeasurer, density) {
         ComposerRenderer(parser, formatter) { entity ->
-            currentEmoteContent?.let { content ->
-                val placeholder = content[entity.inlineImageId]?.placeholder
-                val size = placeholder?.let { MatrixComposerEmoteSize(it.width, it.height) } ?: MatrixComposerEmoteSize.Default
-                emotePlaceholderStyle(size, textStyle, textMeasurer, density)
+            currentImageContent?.let { content ->
+                val placeholder = content[entity.image.id]?.placeholder
+                val size = placeholder?.let { MatrixComposerImageSize(it.width, it.height) } ?: MatrixComposerImageSize.Default
+                imagePlaceholderStyle(size, textStyle, textMeasurer, density)
             }
         }
     }
@@ -194,12 +194,12 @@ fun MatrixMarkdownTextField(
                 Box(backgrounds.then(markClicks).clipToBounds()) {
                     if (placeholder != null && state.text.isEmpty()) placeholder()
                     innerTextField()
-                    if (emoteContent != null) {
-                        Emotes(
+                    if (imageContent != null) {
+                        InlineImages(
                             render = render,
-                            emote = { emote ->
-                                val alternateText = emote.toInlineImageInfo().emoteFallbackText ?: emote.shortcode
-                                emoteContent[emote.inlineImageId]?.children?.invoke(alternateText)
+                            image = { entity ->
+                                val alternateText = entity.image.emoteFallbackText ?: entity.image.alt.orEmpty()
+                                imageContent[entity.image.id]?.children?.invoke(alternateText)
                             },
                             layout = { layoutProvider?.invoke() },
                             scrollOffset = ::scrollOffset,
@@ -231,30 +231,30 @@ private fun ComposerRender.markSegments(mark: ComposerTextMark<*>, layout: TextL
     return layout.perLineBoundingBoxesForRange(start, end)
 }
 
-/** The size of a custom emote in a [MatrixMarkdownTextField], in sp or in em of the text's font size. */
-internal data class MatrixComposerEmoteSize(val width: TextUnit, val height: TextUnit) {
+/** The size of an inline image in a [MatrixMarkdownTextField], in sp or in em of the text's font size. */
+internal data class MatrixComposerImageSize(val width: TextUnit, val height: TextUnit) {
     companion object {
-        val Default = MatrixComposerEmoteSize(1.em, 1.em)
+        val Default = MatrixComposerImageSize(1.em, 1.em)
     }
 }
 
-/** Lays out each emote of [render] over its placeholder character. */
+/** Lays out each inline image of [render] over its placeholder character. */
 @Composable
-private fun Emotes(
+private fun InlineImages(
     render: ComposerRender,
-    emote: @Composable (MatrixInlineEntity.CustomEmote) -> Unit,
+    image: @Composable (MatrixInlineEntity.InlineImage) -> Unit,
     layout: () -> TextLayoutResult?,
     scrollOffset: () -> IntOffset,
 ) {
-    val emotes = render.emotes
-    if (emotes.isEmpty()) return
-    // One Box per emote, so each emote is exactly one measurable, sized to its placeholder
+    val images = render.images
+    if (images.isEmpty()) return
+    // One Box per image, so each image is exactly one measurable, sized to its placeholder
     val content: @Composable () -> Unit = {
-        emotes.forEach { Box(propagateMinConstraints = true) { emote(it.entity) } }
+        images.forEach { Box(propagateMinConstraints = true) { image(it.entity) } }
     }
     Layout(content) { measurables, constraints ->
         val layoutResult = layout()?.takeIf(render::fits)
-        val boxes = emotes.map {
+        val boxes = images.map {
             val placeholderOffset = render.toDisplayOffset(it.range.start)
             layoutResult?.placeholderBox(placeholderOffset, it.style.fontSize.toPx())
         }
@@ -275,7 +275,7 @@ private fun Emotes(
 }
 
 /**
- * Where to draw the emote whose placeholder character sits at [transformedOffset]: as wide
+ * Where to draw the image whose placeholder character sits at [transformedOffset]: as wide
  * as that character, [heightPx] tall, and centered on the line like
  * [androidx.compose.ui.text.PlaceholderVerticalAlign.TextCenter].
  */

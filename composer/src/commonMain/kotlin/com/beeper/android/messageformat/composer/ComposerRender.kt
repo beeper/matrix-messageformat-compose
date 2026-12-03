@@ -21,28 +21,28 @@ import com.beeper.android.messageformat.markdown.MatrixMarkdownContent
 import com.beeper.android.messageformat.markdown.MatrixMarkdownParser
 
 /**
- * U+2007 FIGURE SPACE placeholder for custom emotes, to work around lack of real inline content
+ * U+2007 FIGURE SPACE placeholder for inline images, to work around lack of real inline content
  * in text fields.
  */
-internal const val EMOTE_PLACEHOLDER = ' '
+internal const val IMAGE_PLACEHOLDER = ' '
 
-/** A custom emote the field shows as an image, over one [EMOTE_PLACEHOLDER] in [style]. */
-internal data class ComposerEmote(val entity: MatrixInlineEntity.CustomEmote, val style: SpanStyle) {
+/** An inline image the field shows over one [IMAGE_PLACEHOLDER] in [style]. */
+internal data class ComposerImage(val entity: MatrixInlineEntity.InlineImage, val style: SpanStyle) {
     val range: TextRange get() = TextRange(entity.start, entity.end)
 }
 
 /**
- * Everything the field shows for [content]. [spanStyles] and [emotes] use the offsets of the content's text,
+ * Everything the field shows for [content]. [spanStyles] and [images] use the offsets of the content's text,
  * which [toDisplayOffset] maps to [displayText].
  */
 internal class ComposerRender(
     val content: MatrixMarkdownContent,
-    val emotes: List<ComposerEmote>,
+    val images: List<ComposerImage>,
     val spanStyles: List<AnnotatedString.Range<SpanStyle>>,
     parseResult: MatrixBodyParseResult,
     val interactionState: MatrixFormatInteractionState,
 ) {
-    private val offsets = TransformedOffsets(emotes.map { it.range })
+    private val offsets = TransformedOffsets(images.map { it.range })
 
     /** The text as the field lays it out, with the annotations that backgrounds are drawn from. */
     val displayText: AnnotatedString = offsets.transform(parseResult.text)
@@ -54,26 +54,26 @@ internal class ComposerRender(
 }
 
 /**
- * Renders composer content: its markdown formatting as span styles from [formatter], and as images those
- * custom emotes that [emoteStyle] has a placeholder style for.
- * The last render is kept, because the output transformation, the background drawing and the emote layout
+ * Renders composer content: its markdown formatting as span styles from [formatter], and as images the
+ * inline images that [imageStyle] has a placeholder style for.
+ * The last render is kept, because the output transformation, the background drawing and the image layout
  * each ask for the render of the same content.
  */
 internal class ComposerRenderer(
     private val parser: MatrixMarkdownParser,
     private val formatter: MatrixBodyStyledFormatter,
-    private val emoteStyle: (MatrixInlineEntity.CustomEmote) -> SpanStyle?,
+    private val imageStyle: (MatrixInlineEntity.InlineImage) -> SpanStyle?,
 ) {
     private val log = Logger.withTag("ComposerRenderer")
     private var last: ComposerRender? = null
 
     fun render(content: MatrixMarkdownContent): ComposerRender {
-        val emotes = content.entities.mapNotNull { entity ->
-            (entity as? MatrixInlineEntity.CustomEmote)?.let { emote ->
-                emoteStyle(emote)?.let { ComposerEmote(emote, it) }
+        val images = content.entities.mapNotNull { entity ->
+            (entity as? MatrixInlineEntity.InlineImage)?.let { image ->
+                imageStyle(image)?.let { ComposerImage(image, it) }
             }
         }
-        last?.takeIf { it.content == content && it.emotes == emotes }?.let { return it }
+        last?.takeIf { it.content == content && it.images == images }?.let { return it }
         // A parser failure must not break typing
         val parseResult = runCatching { parser.annotateSource(content) }.getOrElse {
             log.e("Formatting failed, showing plain text", it)
@@ -89,13 +89,13 @@ internal class ComposerRenderer(
         }
         // Paragraph styles would split lines into separate paragraphs
         val spanStyles = styled.spanStyles + linkStyles
-        return ComposerRender(content, emotes, spanStyles, parseResult, interactionState).also { last = it }
+        return ComposerRender(content, images, spanStyles, parseResult, interactionState).also { last = it }
     }
 }
 
-/** Sizes one [EMOTE_PLACEHOLDER] to [size]. */
-internal fun emotePlaceholderStyle(
-    size: MatrixComposerEmoteSize,
+/** Sizes one [IMAGE_PLACEHOLDER] to [size]. */
+internal fun imagePlaceholderStyle(
+    size: MatrixComposerImageSize,
     textStyle: TextStyle,
     textMeasurer: TextMeasurer,
     density: Density,
@@ -104,7 +104,7 @@ internal fun emotePlaceholderStyle(
     val height = size.height.resolve(baseFontSize)
     val width = size.width.resolve(baseFontSize)
     val glyphStyle = textStyle.copy(fontSize = height, letterSpacing = 0.sp, textGeometricTransform = null)
-    val advance = textMeasurer.measure(EMOTE_PLACEHOLDER.toString(), glyphStyle).getBoundingBox(0).width
+    val advance = textMeasurer.measure(IMAGE_PLACEHOLDER.toString(), glyphStyle).getBoundingBox(0).width
     val widthPx = density.run { width.toPx() }
     return SpanStyle(fontSize = height).merge(glyphWidthStyle(advance, widthPx, textStyle, density))
 }

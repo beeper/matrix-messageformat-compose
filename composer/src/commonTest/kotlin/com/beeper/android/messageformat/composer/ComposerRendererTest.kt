@@ -42,7 +42,7 @@ class ComposerRendererTest {
     private var shownEmoteStyle: SpanStyle? = emoteStyle
     private val renderer = ComposerRenderer(MatrixMarkdownParser(MarkdownFeature.ALL), formatter) { shownEmoteStyle }
 
-    private fun emote(start: Int, end: Int) = MatrixInlineEntity.CustomEmote(start, end, "cat", "mxc://x/cat")
+    private fun emote(start: Int, end: Int) = MatrixInlineEntity.InlineImage.customEmote(start, end, "cat", "mxc://x/cat")
 
     private fun render(text: String, vararg entities: MatrixInlineEntity) =
         renderer.render(MatrixMarkdownContent(text, entities.toList()))
@@ -97,14 +97,14 @@ class ComposerRendererTest {
         shownEmoteStyle = SpanStyle(fontSize = 30.sp)
         val second = render(":cat:", emote(0, 5))
         assertNotSame(first, second)
-        assertEquals(SpanStyle(fontSize = 30.sp), second.emotes.single().style)
+        assertEquals(SpanStyle(fontSize = 30.sp), second.images.single().style)
     }
 
     @Test
     fun showsEmotesWithoutAStyleAsText() {
         shownEmoteStyle = null
         val render = render("hi :cat:", emote(3, 8))
-        assertEquals(emptyList(), render.emotes)
+        assertEquals(emptyList(), render.images)
         assertEquals("hi :cat:", render.displayText.text)
     }
 

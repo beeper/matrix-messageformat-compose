@@ -7,6 +7,7 @@ import org.intellij.markdown.IElementType
 import org.intellij.markdown.MarkdownTokenTypes
 import org.intellij.markdown.flavours.MarkdownFlavourDescriptor
 import org.intellij.markdown.flavours.gfm.StrikeThroughDelimiterParser
+import org.intellij.markdown.flavours.gfm.GFMTokenTypes
 import org.intellij.markdown.flavours.gfm.lexer._GFMLexer
 import org.intellij.markdown.html.GeneratingProvider
 import org.intellij.markdown.html.URI
@@ -36,6 +37,16 @@ internal class MatrixMarkdownFlavour(
     override fun createInlinesLexer(): MarkdownLexer {
         val lexer: GeneratedLexer = _GFMLexer()
         return MarkdownLexer(if (MarkdownFeature.SPOILER in features) PipeSplittingLexer(lexer) else lexer)
+    }
+
+    /** Where the lexer reads bare links in [text], which it takes as they are. */
+    fun bareLinkRanges(text: String): List<IntRange> = buildList {
+        val lexer = createInlinesLexer()
+        lexer.start(text)
+        while (lexer.type != null) {
+            if (lexer.type == GFMTokenTypes.GFM_AUTOLINK) add(lexer.tokenStart until lexer.tokenEnd)
+            lexer.advance()
+        }
     }
 
     override val sequentialParserManager: SequentialParserManager = object : SequentialParserManager() {

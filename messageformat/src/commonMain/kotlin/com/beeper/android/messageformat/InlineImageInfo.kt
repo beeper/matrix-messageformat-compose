@@ -17,6 +17,7 @@ import androidx.compose.ui.unit.coerceAtMost
 import androidx.compose.ui.unit.coerceIn
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import org.jsoup.nodes.Element
 import kotlin.math.roundToInt
 import kotlin.ranges.coerceIn
 
@@ -37,6 +38,22 @@ data class InlineImageInfo(
     /** Description */
     val alt: String?,
 ) {
+    companion object {
+        /** The inline image that an `img` [element] describes. */
+        fun fromElement(element: Element) = InlineImageInfo(
+            uri = element.attr("src"),
+            isEmote = element.hasAttr("data-mx-emoticon"),
+            width = element.attr("width").toIntOrNull(),
+            height = element.attr("height").toIntOrNull(),
+            title = element.attr("title").takeIf(String::isNotBlank),
+            alt = element.attr("alt").takeIf(String::isNotBlank),
+        )
+    }
+
+    /** The key of this image in [MatrixBodyParseResult.inlineImages]. */
+    val id: String
+        get() = MatrixBodyAnnotations.INLINE_IMAGE_PREFIX + uri
+
     /** Desired width / height, if both are known */
     val ratio: Float?
         get() {

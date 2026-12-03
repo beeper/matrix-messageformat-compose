@@ -6,6 +6,7 @@ import com.beeper.android.messageformat.MatrixBodyAnnotations
 import com.beeper.android.messageformat.MatrixBodyParseResult
 import com.beeper.android.messageformat.MatrixBodyPreFormatStyle
 import com.beeper.android.messageformat.MatrixToLink
+import com.beeper.android.messageformat.markdown.html.HtmlToMarkdown
 import com.beeper.android.messageformat.markdown.html.MatrixHtmlProviders
 import com.beeper.android.messageformat.markdown.html.MatrixInlineEntityTagRenderer
 import com.beeper.android.messageformat.markdown.html.escapeHtml
@@ -52,6 +53,20 @@ class MatrixMarkdownParser(
             .unwrapSingleParagraph()
     }
 
+    /**
+     * Converts [html] into composer content: markdown using this parser's features, with user mentions and inline
+     * images as entities. Formatting the markdown can't express is dropped, but its text is kept.
+     *
+     * If [allowRoomMention] is true, each `@room` outside of code becomes a room mention entity, showing the text of
+     * [style]'s `formatRoomMention`, the same as [com.beeper.android.messageformat.MatrixHtmlParser.parseHtml] does.
+     */
+    fun fromHtml(
+        html: String,
+        style: MatrixBodyPreFormatStyle = MatrixBodyPreFormatStyle(),
+        allowRoomMention: Boolean = false,
+    ): MatrixMarkdownContent =
+        HtmlToMarkdown(flavour, style, allowRoomMention).convert(html)
+
     fun toDraft(markdown: String, entities: List<MatrixInlineEntity> = emptyList()): MatrixFormattedMessageDraft =
         toDraft(MatrixMarkdownContent(markdown, entities))
 
@@ -90,16 +105,9 @@ class MatrixMarkdownParser(
                     }
                     is MatrixInlineEntity.RoomMention ->
                         addStringAnnotation(MatrixBodyAnnotations.ROOM_MENTION, "", entity.start, entity.end)
-                    is MatrixInlineEntity.CustomEmote -> {
+                    is MatrixInlineEntity.InlineImage -> {
                         val id = "${MatrixBodyAnnotations.INLINE_IMAGE_PREFIX}$index"
-                        inlineImages[id] = InlineImageInfo(
-                            uri = entity.mxcUrl,
-                            isEmote = true,
-                            width = null,
-                            height = null,
-                            title = entity.shortcode,
-                            alt = markdown.substring(entity.start, entity.end),
-                        )
+                        inlineImages[id] = entity.image
                         addStringAnnotation(MatrixBodyAnnotations.INLINE_IMAGE, id, entity.start, entity.end)
                     }
                 }
