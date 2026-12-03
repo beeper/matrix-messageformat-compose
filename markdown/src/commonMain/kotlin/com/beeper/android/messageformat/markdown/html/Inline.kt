@@ -70,18 +70,33 @@ private const val NESTED_DELIMITER = '.'
 internal fun List<Inline>.outline(): String = joinToString("") { it.outline }
 
 /** Merges adjacent text and code, and adjacent formatting of the same kind into the first of it. */
-internal fun List<Inline>.mergedAdjacent(): List<Inline> = fold(mutableListOf()) { result, node ->
-    val previous = result.lastOrNull()
-    val merged = when {
-        previous is Inline.Text && node is Inline.Text -> Inline.Text(previous.text + node.text)
-        previous is Inline.Code && node is Inline.Code -> Inline.Code(previous.code + node.code)
-        // Adjacent spoilers merge even with different reasons, keeping the first, so that none is lost
-        previous is Inline.Formatted && node is Inline.Formatted && previous.kind == node.kind ->
-            previous.copy(children = (previous.children + node.children).mergedAdjacent())
-        else -> null
+internal fun List<Inline>.mergedAdjacent(): List<Inline> {
+    val result = mutableListOf<Inline>()
+    // Each run of nodes that merge is joined once, which keeps long runs linear
+    var start = 0
+    while (start < size) {
+        val first = this[start]
+        var end = start + 1
+        while (end < size && mergesWith(first, this[end])) end++
+        val run = subList(start, end)
+        result += when {
+            run.size == 1 -> first
+            first is Inline.Text -> Inline.Text(run.joinToString("") { (it as Inline.Text).text })
+            first is Inline.Code -> Inline.Code(run.joinToString("") { (it as Inline.Code).code })
+            // Adjacent spoilers merge even with different reasons, keeping the first, so that none is lost
+            first is Inline.Formatted -> first.copy(children = run.flatMap { (it as Inline.Formatted).children }.mergedAdjacent())
+            else -> first
+        }
+        start = end
     }
-    if (merged == null) result += node else result[result.lastIndex] = merged
-    result
+    return result
+}
+
+private fun mergesWith(first: Inline, node: Inline) = when (first) {
+    is Inline.Text -> node is Inline.Text
+    is Inline.Code -> node is Inline.Code
+    is Inline.Formatted -> node is Inline.Formatted && node.kind == first.kind
+    else -> false
 }
 
 /**

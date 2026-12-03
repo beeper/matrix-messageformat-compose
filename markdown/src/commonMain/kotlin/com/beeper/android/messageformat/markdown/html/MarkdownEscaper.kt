@@ -29,9 +29,11 @@ internal class MarkdownEscaper(
         val blockEscapes = blockSyntaxEscapeIndices(text)
         val bareLinks = bareLinkRanges(text)
         val inBareLink = BooleanArray(text.length).also { bareLinks.forEach { link -> it.fill(true, link.first, link.last + 1) } }
+        val lookahead = Lookahead(text)
         val escapes = literals.flatMap { literal ->
             (literal.start until literal.end).filter { index ->
-                index in blockEscapes || splitsTableCell(text[index]) || (!inBareLink[index] && escapesInline(text, index, literal.linkLabel))
+                index in blockEscapes || splitsTableCell(text[index]) ||
+                    (!inBareLink[index] && escapesInline(text, index, literal.linkLabel, lookahead))
             }
         }
         return if (bareLinks.isEmpty()) escapes else withoutEscapesBareLinksEndWith(text, escapes)
@@ -47,12 +49,18 @@ internal class MarkdownEscaper(
     private fun withoutEscapesBareLinksEndWith(text: String, escapes: List<Int>): List<Int> {
         var kept = escapes
         while (true) {
-            val escaped = StringBuilder(text)
-            kept.asReversed().forEach { escaped.insert(it, '\\') }
+            val escaped = StringBuilder(text.length + kept.size)
+            var from = 0
+            for (index in kept) {
+                escaped.append(text, from, index).append('\\')
+                from = index
+            }
+            escaped.append(text, from, text.length)
             val linkEnds = bareLinkRanges(escaped.toString()).map { it.last }.toSet()
             val shown = kept.filterIndexed { count, index -> index + count in linkEnds && !splitsTableCell(text[index]) }
             if (shown.isEmpty()) return kept
-            kept = kept - shown.toSet()
+            val shownSet = shown.toSet()
+            kept = kept.filterNot { it in shownSet }
         }
     }
 
@@ -86,7 +94,7 @@ internal class MarkdownEscaper(
         return orderedList?.let { it.groups[1]!!.range.first }
     }
 
-    private fun escapesInline(text: String, index: Int, linkLabel: Boolean): Boolean {
+    private fun escapesInline(text: String, index: Int, linkLabel: Boolean, lookahead: Lookahead): Boolean {
         val before = text.getOrNull(index - 1)
         val after = text.getOrNull(index + 1)
         return when (text[index]) {
@@ -99,18 +107,36 @@ internal class MarkdownEscaper(
             '~' -> has(MarkdownFeature.STRIKETHROUGH) && (before == '~' || after == '~')
             '|' -> has(MarkdownFeature.SPOILER) && (before == '|' || after == '|')
             // A bare link before the closing bracket would take in its backslash, so the opening one is escaped
-            '[' -> linkLabel || (links && text.indexOf("](", index) >= 0)
+            '[' -> linkLabel || (links && lookahead.lastLinkTargetStart > index)
             ']' -> linkLabel
             '!' -> has(MarkdownFeature.IMAGE) && after == '['
-            '<' -> has(MarkdownFeature.AUTOLINK) && startsAutolink(text, index)
+            '<' -> has(MarkdownFeature.AUTOLINK) && lookahead.startsAutolink(index)
             else -> false
         }
     }
 
-    private fun startsAutolink(text: String, index: Int): Boolean {
-        val end = text.indexOf('>', index + 1)
-        if (end <= index + 1) return false
-        return text.substring(index + 1, end).none { it.isWhitespace() || it == '<' }
+    /** What follows each index of [text], found once so that escaping stays linear in its length. */
+    private class Lookahead(private val text: String) {
+        /** Where the last `](` in the text starts, or -1. */
+        val lastLinkTargetStart = text.lastIndexOf("](")
+
+        /** For each index, where the next `>`, whitespace or `<` after it is, or the text's length. */
+        private val nextAutolinkBoundary by lazy {
+            IntArray(text.length).also { next ->
+                var boundary = text.length
+                for (index in text.lastIndex downTo 0) {
+                    next[index] = boundary
+                    val char = text[index]
+                    if (char == '>' || char == '<' || char.isWhitespace()) boundary = index
+                }
+            }
+        }
+
+        /** Whether the `<` at [index] is followed by a `>` with neither whitespace nor `<` between them. */
+        fun startsAutolink(index: Int): Boolean {
+            val end = nextAutolinkBoundary[index]
+            return end > index + 1 && end < text.length && text[end] == '>'
+        }
     }
 
     private fun Char?.isBlank() = this == null || isWhitespace()

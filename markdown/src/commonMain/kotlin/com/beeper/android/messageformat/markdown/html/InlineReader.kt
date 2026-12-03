@@ -25,8 +25,8 @@ internal class InlineReader(
      * [nodes] as inline content with adjacent text, code and formatting of the same kind merged, and no whitespace
      * at the edges of formatting. A [singleLine] has spaces in place of line breaks.
      */
-    fun read(nodes: List<Node>, singleLine: Boolean, tableCell: Boolean): List<Inline> =
-        inlines(nodes, Scope(singleLine, tableCell)).withBlankEdgesOutside()
+    fun read(nodes: List<Node>, singleLine: Boolean, tableCell: Boolean, elementDepth: Int = 0): List<Inline> =
+        inlines(nodes, Scope(singleLine, tableCell, elementDepth = elementDepth)).withBlankEdgesOutside()
 
     private fun has(feature: MarkdownFeature) = feature in features
 
@@ -37,12 +37,17 @@ internal class InlineReader(
         val linkLabel: Boolean = false,
         val formatting: Set<Formatting> = emptySet(),
         val roomMentions: Boolean = true,
+        val elementDepth: Int = 0,
     )
 
     private fun inlines(nodes: List<Node>, scope: Scope): List<Inline> = nodes.flatMap { node ->
         when (node) {
             is TextNode -> text(node.wholeText.collapseLineBreaks(), scope)
-            is Element -> element(node, scope)
+            is Element -> if (scope.elementDepth >= MAX_ELEMENT_DEPTH) {
+                text(node.text(), scope)
+            } else {
+                element(node, scope.copy(elementDepth = scope.elementDepth + 1))
+            }
             else -> emptyList()
         }
     }.mergedAdjacent()

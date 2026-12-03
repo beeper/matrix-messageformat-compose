@@ -50,7 +50,7 @@ internal class Markdown {
             from = index
         }
         result.text.append(text, from, text.length)
-        fun shifted(offset: Int) = offset + escapes.count { it < offset }
+        fun shifted(offset: Int) = offset + escapes.countLessThan(offset)
         entities.mapTo(result.entities) { it.moved(shifted(it.start), shifted(it.end)) }
         return result
     }
@@ -72,19 +72,47 @@ internal class Markdown {
     /** Puts [first] before the first line, and [rest] before every later one that isn't empty. */
     fun prefixLines(first: String, rest: String, emptyLinePrefix: String = ""): Markdown {
         val result = Markdown()
-        val lines = text.split('\n')
+        // Where each line starts in this markdown, and how far it moves in the result
+        val lineStarts = mutableListOf<Int>()
+        val shifts = mutableListOf<Int>()
         var lineStart = 0
-        lines.forEachIndexed { index, line ->
-            if (index > 0) result.appendSyntax("\n")
+        while (true) {
+            val lineEnd = text.indexOf('\n', lineStart).takeIf { it >= 0 } ?: text.length
             val prefix = when {
-                index == 0 -> first
-                line.isEmpty() -> emptyLinePrefix
+                lineStart == 0 -> first
+                lineEnd == lineStart -> emptyLinePrefix
                 else -> rest
             }
-            result.appendSyntax(prefix)
-            result.append(slice(lineStart, lineStart + line.length))
-            lineStart += line.length + 1
+            lineStarts += lineStart
+            shifts += result.text.length + prefix.length - lineStart
+            result.text.append(prefix).append(text, lineStart, lineEnd)
+            if (lineEnd == text.length) break
+            result.text.append('\n')
+            lineStart = lineEnd + 1
+        }
+        // A line's end moves with the line, not with the next one
+        fun shiftedStart(offset: Int) = offset + shifts[lineStarts.countLessThan(offset + 1) - 1]
+        fun shiftedEnd(offset: Int) = offset + shifts[maxOf(lineStarts.countLessThan(offset), 1) - 1]
+        entities.mapTo(result.entities) { it.moved(shiftedStart(it.start), shiftedEnd(it.end)) }
+        // Plain text that spans lines doesn't take in the prefixes between them
+        for (literal in literals) {
+            var start = literal.start
+            while (start < literal.end) {
+                val lineBreak = lineStarts.getOrNull(lineStarts.countLessThan(start + 1))?.minus(1)
+                val end = lineBreak?.takeIf { it < literal.end } ?: literal.end
+                if (end > start) result.literals += literal.copy(start = shiftedStart(start), end = shiftedEnd(end))
+                start = end + 1
+            }
         }
         return result
     }
+}
+
+/** How many of these sorted values are less than [value]. */
+internal fun List<Int>.countLessThan(value: Int): Int {
+    val index = binarySearch(value)
+    if (index < 0) return -(index + 1)
+    var first = index
+    while (first > 0 && this[first - 1] == value) first--
+    return first
 }
