@@ -56,6 +56,29 @@ class AutoLinkTest {
     }
 
     @Test
+    fun matrixIdWithManyServerLabelsIsLinkedOnSmallStack() {
+        val userId = "@a:" + "b.".repeat(50_000) + "c"
+        val input = "$userId https://example.org"
+        val style = MatrixBodyPreFormatStyle()
+        // Loading the classes involved doesn't fit on the small stack below
+        parser.parsePlaintext("a", style, allowRoomMention = false)
+        var result: MatrixBodyParseResult? = null
+        var error: Throwable? = null
+        val thread = Thread(null, {
+            result = parser.parsePlaintext(input, style, allowRoomMention = false)
+        }, "small-stack", 256 * 1024)
+        thread.setUncaughtExceptionHandler { _, e -> error = e }
+        thread.start()
+        thread.join()
+        error?.let { throw it }
+        val text = result!!.text
+        assertEquals(
+            listOf(userId),
+            text.getStringAnnotations(MatrixBodyAnnotations.USER_MENTION, 0, text.length).map { input.substring(it.start, it.end) },
+        )
+    }
+
+    @Test
     fun regexStackOverflowKeepsText() {
         val input = "a".repeat(4000) + " c"
         val style = MatrixBodyPreFormatStyle(autoLinkUrlPattern = Pattern.compile("(a|b)*c"))

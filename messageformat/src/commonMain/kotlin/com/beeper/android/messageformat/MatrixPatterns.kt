@@ -19,7 +19,8 @@ object MatrixPatterns {
     // These are more strict, as they are used for auto-linkification.
     // Server names need a dot so that e.g. times like "@10:30" don't get linked.
     private const val LINKIFY_PREFIX = """(?:(?<=\s)|(?<=[(\[{<])|^)"""
-    private const val LINKIFY_SERVER_NAME = """[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+(?::\d+)?"""
+    // A repeated group per label would recurse once per label and overflow the stack on long server names
+    private const val LINKIFY_SERVER_NAME = """[A-Za-z0-9-]+\.[A-Za-z0-9.-]*[A-Za-z0-9-](?::\d+)?"""
     private const val LINKIFY_SUFFIX = """(?=$|\s|[)\]}>.,;!?]|:(?:$|\s))"""
     val ROOM_ALIAS_LINKIFY_REGEX = Regex("""$LINKIFY_PREFIX(#[A-Za-z0-9._=\-/]+:$LINKIFY_SERVER_NAME)$LINKIFY_SUFFIX""")
     val USER_ID_LINKIFY_REGEX = Regex("""$LINKIFY_PREFIX(@[A-Za-z0-9._=\-/+]+:$LINKIFY_SERVER_NAME)$LINKIFY_SUFFIX""")
