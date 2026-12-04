@@ -26,17 +26,17 @@ class AutoLinkTest {
 
     @Test
     fun matrixIdsAreLinked() {
-        val input = "ping @alice:example.org, (@bob=1/x:matrix.example.org:8448) and #room:example.org!"
+        val input = "@carol:example.org: ping @alice:example.org, (@bob=1/x:matrix.example.org:8448) and #room:example.org!"
         val result = parser.parsePlaintext(input, MatrixBodyPreFormatStyle(), allowRoomMention = false).text
 
         val mentions = result.getStringAnnotations(MatrixBodyAnnotations.USER_MENTION, 0, result.length)
         assertEquals(
-            listOf("@alice:example.org", "@bob=1/x:matrix.example.org:8448"),
+            listOf("@carol:example.org", "@alice:example.org", "@bob=1/x:matrix.example.org:8448"),
             mentions.map { input.substring(it.start, it.end) },
         )
         assertEquals(
             MatrixToLink.UserMention("@alice:example.org", "https://matrix.to/#/@alice:example.org", isAutoLink = true),
-            Json.decodeFromString<MatrixToLink>(mentions.first().item),
+            Json.decodeFromString<MatrixToLink>(mentions[1].item),
         )
         val rooms = result.getStringAnnotations(MatrixBodyAnnotations.ROOM_LINK, 0, result.length)
         assertEquals(listOf("#room:example.org"), rooms.map { input.substring(it.start, it.end) })
