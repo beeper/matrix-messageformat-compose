@@ -3,6 +3,7 @@ package com.beeper.android.messageformat
 import java.util.regex.Pattern
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlinx.serialization.json.Json
 
 class AutoLinkTest {
     private val parser = MatrixHtmlParser()
@@ -21,6 +22,37 @@ class AutoLinkTest {
             val links = result.text.getStringAnnotations(MatrixBodyAnnotations.WEB_LINK, 0, result.text.length)
             assertEquals(listOf("https://example.org"), links.map { it.item })
         }
+    }
+
+    @Test
+    fun matrixIdsAreLinked() {
+        val input = "ping @alice:example.org, (@bob=1/x:matrix.example.org:8448) and #room:example.org!"
+        val result = parser.parsePlaintext(input, MatrixBodyPreFormatStyle(), allowRoomMention = false).text
+
+        val mentions = result.getStringAnnotations(MatrixBodyAnnotations.USER_MENTION, 0, result.length)
+        assertEquals(
+            listOf("@alice:example.org", "@bob=1/x:matrix.example.org:8448"),
+            mentions.map { input.substring(it.start, it.end) },
+        )
+        assertEquals(
+            MatrixToLink.UserMention("@alice:example.org", "https://matrix.to/#/@alice:example.org", isAutoLink = true),
+            Json.decodeFromString<MatrixToLink>(mentions.first().item),
+        )
+        val rooms = result.getStringAnnotations(MatrixBodyAnnotations.ROOM_LINK, 0, result.length)
+        assertEquals(listOf("#room:example.org"), rooms.map { input.substring(it.start, it.end) })
+    }
+
+    @Test
+    fun matrixIdLookalikesAreNotLinked() {
+        val input = "at @10:30 or #1:2, @a:localhost, mail@x:example.org, https://matrix.to/#/@a:example.org."
+        val result = parser.parsePlaintext(input, MatrixBodyPreFormatStyle(), allowRoomMention = false).text
+
+        assertEquals(emptyList(), result.getStringAnnotations(MatrixBodyAnnotations.ROOM_LINK, 0, result.length))
+        val mentions = result.getStringAnnotations(MatrixBodyAnnotations.USER_MENTION, 0, result.length)
+        assertEquals(
+            listOf("https://matrix.to/#/@a:example.org"),
+            mentions.map { input.substring(it.start, it.end) },
+        )
     }
 
     @Test

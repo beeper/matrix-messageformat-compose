@@ -115,6 +115,9 @@ class MarkdownSourceAnnotatorTest {
 
         val alias = annotate("join #room:x.org")
         assertEquals(listOf("#room:x.org"), alias.annotated(MatrixBodyAnnotations.ROOM_LINK).map { it.first })
+
+        val userId = annotate("ask @alice:x.org")
+        assertEquals(listOf("@alice:x.org"), userId.annotated(MatrixBodyAnnotations.USER_MENTION).map { it.first })
     }
 
     @Test

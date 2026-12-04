@@ -101,16 +101,33 @@ private fun findAutoLinks(text: String, style: MatrixBodyPreFormatStyle): List<A
         linkedRanges += startInText to endInText
     }
 
-    val roomAliasMatches = MatrixPatterns.ROOM_ALIAS_LINKIFY_REGEX.findAll(text).toList()
+    val matrixIdLinks = buildList<Triple<MatchResult, String, MatrixToLink>> {
+        MatrixPatterns.ROOM_ALIAS_LINKIFY_REGEX.findAll(text).forEach { match ->
+            val roomLink = MatrixToLink.RoomLink(
+                roomId = match.value,
+                via = null,
+                rawUrl = "$MATRIX_TO_LINK_PREFIX${match.value.replace("#", "%23")}",
+            )
+            add(Triple(match, MatrixBodyAnnotations.ROOM_LINK, roomLink))
+        }
+        MatrixPatterns.USER_ID_LINKIFY_REGEX.findAll(text).forEach { match ->
+            val userMention = MatrixToLink.UserMention(
+                userId = match.value,
+                rawUrl = "$MATRIX_TO_LINK_PREFIX${match.value}",
+                isAutoLink = true,
+            )
+            add(Triple(match, MatrixBodyAnnotations.USER_MENTION, userMention))
+        }
+    }
 
     // Auto-linkification of hyperlinks
     for ((startInText, endInText) in webUrlRanges) {
         if (overlapsExistingLink(startInText, endInText)) {
             continue
         }
-        // Android's web URL pattern matches bare domains, including the server part of room aliases.
-        // Prefer the complete alias, but keep URLs that extend beyond it intact.
-        if (roomAliasMatches.any { startInText >= it.range.first && endInText <= it.range.last + 1 }) {
+        // Android's web URL pattern matches bare domains, including the server part of room aliases and user IDs.
+        // Prefer the complete ID, but keep URLs that extend beyond it intact.
+        if (matrixIdLinks.any { (match) -> startInText >= match.range.first && endInText <= match.range.last + 1 }) {
             continue
         }
         val url = text.substring(startInText, endInText)
@@ -133,22 +150,16 @@ private fun findAutoLinks(text: String, style: MatrixBodyPreFormatStyle): List<A
         linkedRanges += startInText to endInText
     }
 
-    // Auto-linkify room aliases in plaintext as well (except in code/pre blocks)
-    roomAliasMatches.forEach { match ->
+    // Auto-linkify room aliases and user IDs in plaintext as well (except in code/pre blocks)
+    matrixIdLinks.forEach { (match, tag, matrixLink) ->
         val startInText = match.range.first
         val endInText = match.range.last + 1
         if (overlapsExistingLink(startInText, endInText)) {
             return@forEach
         }
-        val roomLink: MatrixToLink =
-            MatrixToLink.RoomLink(
-                roomId = match.value,
-                via = null,
-                rawUrl = "$MATRIX_TO_LINK_PREFIX${match.value.replace("#", "%23")}",
-            )
         links += AutoLink(
-            MatrixBodyAnnotations.ROOM_LINK,
-            Json.encodeToString(roomLink),
+            tag,
+            Json.encodeToString(matrixLink),
             startInText,
             endInText,
         )

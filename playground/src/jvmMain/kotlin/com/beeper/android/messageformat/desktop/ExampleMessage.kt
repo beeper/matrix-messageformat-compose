@@ -81,6 +81,8 @@ Auto-linkified user link: https://matrix.to/#/@spiritcroc:matrix.org
   <li>Step three</li>
   <li>#2026-decentralised-communication:fosdem.org</li>
   <li>notalink#2026-decentralised-communication:fosdem.org</li>
+  <li>@spiritcroc:matrix.org</li>
+  <li>notalink@spiritcroc:matrix.org, @10:30</li>
 </ol>
 
 <p>Now an unconventional ordered list:</p>
