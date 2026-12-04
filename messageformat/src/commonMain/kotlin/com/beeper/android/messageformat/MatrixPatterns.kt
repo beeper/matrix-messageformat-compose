@@ -16,8 +16,14 @@ object MatrixPatterns {
     val ROOM_ID_REGEX = Regex("""!.+""")
     val ROOM_ALIAS_REGEX = Regex("""#.*:.+""")
     val MESSAGE_ID_REGEX = Regex("""\$.+""")
-    // This one is more strict, as it used for auto-linkification.
-    val ROOM_ALIAS_LINKIFY_REGEX = Regex("""(?:(?<=\s)|(?<=[(\[{<])|^)(#[A-Za-z0-9._=\-/]+:[A-Za-z0-9.-]+(?::\d+)?)(?=$|\s|[)\]}>.,;!?])""")
+
+    // Separate auto-linkify rules, so these can be a bit more strict than the spec.
+    private const val LINKIFY_PREFIX = """(?:(?<=\s)|(?<=[(\[{<])|^)"""
+    // Require a dot for the server domain, so that e.g. times like "@10:30" don't get linked.
+    private const val LINKIFY_SERVER_NAME = """[A-Za-z0-9-]+\.[A-Za-z0-9.-]*[A-Za-z0-9-](?::\d+)?"""
+    private const val LINKIFY_SUFFIX = """(?=$|\s|[)\]}>.,;!?]|:(?:$|\s))"""
+    val ROOM_ALIAS_LINKIFY_REGEX = Regex("""$LINKIFY_PREFIX(#[A-Za-z0-9._=\-/]+:$LINKIFY_SERVER_NAME)$LINKIFY_SUFFIX""")
+    val USER_ID_LINKIFY_REGEX = Regex("""$LINKIFY_PREFIX(@[A-Za-z0-9._=\-/+]+:$LINKIFY_SERVER_NAME)$LINKIFY_SUFFIX""")
 
     private fun String.isRoomIdOrAlias() =
         ROOM_ID_REGEX.matches(this) || ROOM_ALIAS_REGEX.matches(this)
