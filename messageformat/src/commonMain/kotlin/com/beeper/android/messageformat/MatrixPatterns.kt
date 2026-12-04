@@ -16,12 +16,13 @@ object MatrixPatterns {
     val ROOM_ID_REGEX = Regex("""!.+""")
     val ROOM_ALIAS_REGEX = Regex("""#.*:.+""")
     val MESSAGE_ID_REGEX = Regex("""\$.+""")
-    // These are more strict, as they are used for auto-linkification.
-    // Server names need a dot so that e.g. times like "@10:30" don't get linked.
     private const val LINKIFY_PREFIX = """(?:(?<=\s)|(?<=[(\[{<])|^)"""
-    // A repeated group per label would recurse once per label and overflow the stack on long server names
+    // Requires a dot, so that e.g. times like "@10:30" don't get linked.
+    // Not written as a repeated group per label: the regex engine recurses once per repetition,
+    // which overflows the stack on server names with many labels.
     private const val LINKIFY_SERVER_NAME = """[A-Za-z0-9-]+\.[A-Za-z0-9.-]*[A-Za-z0-9-](?::\d+)?"""
     private const val LINKIFY_SUFFIX = """(?=$|\s|[)\]}>.,;!?]|:(?:$|\s))"""
+    // These are more strict than the ones above, as they are used for auto-linkification.
     val ROOM_ALIAS_LINKIFY_REGEX = Regex("""$LINKIFY_PREFIX(#[A-Za-z0-9._=\-/]+:$LINKIFY_SERVER_NAME)$LINKIFY_SUFFIX""")
     val USER_ID_LINKIFY_REGEX = Regex("""$LINKIFY_PREFIX(@[A-Za-z0-9._=\-/+]+:$LINKIFY_SERVER_NAME)$LINKIFY_SUFFIX""")
 
