@@ -4,10 +4,13 @@ import com.beeper.android.messageformat.InlineImageInfo
 import com.beeper.android.messageformat.MENTION_ROOM
 import com.beeper.android.messageformat.MatrixPatterns
 import com.beeper.android.messageformat.MatrixToLink
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
 
 /**
  * A span of composer text with special meaning.
  */
+@Serializable
 sealed interface MatrixInlineEntity {
     val start: Int
     val end: Int
@@ -17,6 +20,8 @@ sealed interface MatrixInlineEntity {
     /** The text a sent message carries for this entity, where the composer shows [visibleText]. */
     fun sentText(visibleText: String): String = visibleText
 
+    @Serializable
+    @SerialName("userMention")
     data class UserMention(
         override val start: Int,
         override val end: Int,
@@ -33,6 +38,8 @@ sealed interface MatrixInlineEntity {
     }
 
     /** Always sent as `@room`, the text the Matrix spec uses for room mentions, whatever the composer shows. */
+    @Serializable
+    @SerialName("roomMention")
     data class RoomMention(override val start: Int, override val end: Int) : MatrixInlineEntity {
         override fun moved(start: Int, end: Int) = copy(start = start, end = end)
 
@@ -43,6 +50,8 @@ sealed interface MatrixInlineEntity {
      * An inline image, such as a custom emote. Its [image] is what the sent HTML describes. [pack] and [packInfo]
      * are set for emotes picked from an image pack.
      */
+    @Serializable
+    @SerialName("inlineImage")
     data class InlineImage(
         override val start: Int,
         override val end: Int,
@@ -77,6 +86,7 @@ sealed interface MatrixInlineEntity {
 }
 
 /** The room image pack a custom emote was picked from, by the pack's state event. */
+@Serializable
 data class ImagePackSource(
     val roomId: String,
     val stateKey: String,
@@ -93,4 +103,3 @@ fun List<MatrixInlineEntity>.validIn(text: CharSequence): List<MatrixInlineEntit
         valid
     }
 }
-

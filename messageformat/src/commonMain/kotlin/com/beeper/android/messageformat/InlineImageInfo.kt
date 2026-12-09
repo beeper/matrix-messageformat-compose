@@ -17,6 +17,7 @@ import androidx.compose.ui.unit.coerceAtMost
 import androidx.compose.ui.unit.coerceIn
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.serialization.Serializable
 import org.jsoup.nodes.Element
 import kotlin.math.roundToInt
 import kotlin.ranges.coerceIn
@@ -24,6 +25,7 @@ import kotlin.ranges.coerceIn
 /**
  * Metadata of expected inline images.
  */
+@Serializable
 data class InlineImageInfo(
     /** The mxc URL of the inline image */
     val uri: String,
