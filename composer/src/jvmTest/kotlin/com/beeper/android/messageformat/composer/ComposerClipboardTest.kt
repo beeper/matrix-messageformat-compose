@@ -45,13 +45,13 @@ class ComposerClipboardTest {
     }
 
     @Test
-    fun messageWithoutHtmlPastesLiterally() {
-        val clip = messageClipEntry("2*3 @room\nok", html = null, roomMention = true)
+    fun messageWithoutHtmlKeepsItsRoomMention() {
+        val clip = messageClipEntry("2*3 @room", html = null, roomMention = true)
         assertEquals(
-            MatrixMarkdownContent("2\\*3 @room\nok", listOf(MatrixInlineEntity.RoomMention(5, 10))),
+            MatrixMarkdownContent("2*3 @room", listOf(MatrixInlineEntity.RoomMention(4, 9))),
             clip.readComposerContent(parser),
         )
-        assertEquals(MatrixMarkdownContent("2\\*3 @room\nok"), messageClipEntry("2*3 @room\nok", html = null).readComposerContent(parser))
+        assertEquals(MatrixMarkdownContent("2*3 @room"), messageClipEntry("2*3 @room", html = null).readComposerContent(parser))
     }
 
     @Test

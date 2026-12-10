@@ -2,6 +2,7 @@ package com.beeper.android.messageformat.markdown
 
 import androidx.compose.ui.text.buildAnnotatedString
 import com.beeper.android.messageformat.InlineImageInfo
+import com.beeper.android.messageformat.MENTION_ROOM
 import com.beeper.android.messageformat.MatrixBodyAnnotations
 import com.beeper.android.messageformat.MatrixBodyParseResult
 import com.beeper.android.messageformat.MatrixBodyPreFormatStyle
@@ -63,9 +64,25 @@ class MatrixMarkdownParser(
     fun fromHtml(html: String, allowRoomMention: Boolean = false): MatrixMarkdownContent =
         HtmlToMarkdown(flavour, preFormatStyle, allowRoomMention).convert(html)
 
-    /** Converts the plain [text] of a message without HTML into composer content, as [fromHtml] does for HTML. */
-    fun fromPlainText(text: String, allowRoomMention: Boolean = false): MatrixMarkdownContent =
-        fromHtml(escapeHtml(text).replace("\n", "<br>"), allowRoomMention)
+    /**
+     * Converts the plain [text] of a message without HTML into composer content: the text as it is, but with each
+     * `@room` as a room mention entity if [allowRoomMention], shown as [fromHtml] shows it.
+     */
+    fun fromPlainText(text: String, allowRoomMention: Boolean = false): MatrixMarkdownContent {
+        if (!allowRoomMention) return MatrixMarkdownContent(text)
+        val mention = preFormatStyle.formatRoomMention()
+        val entities = mutableListOf<MatrixInlineEntity>()
+        val converted = buildString {
+            text.split(MENTION_ROOM).forEachIndexed { index, part ->
+                if (index > 0) {
+                    entities += MatrixInlineEntity.RoomMention(length, length + mention.length)
+                    append(mention)
+                }
+                append(part)
+            }
+        }
+        return MatrixMarkdownContent(converted, entities)
+    }
 
     fun toDraft(markdown: String, entities: List<MatrixInlineEntity> = emptyList()): MatrixFormattedMessageDraft =
         toDraft(MatrixMarkdownContent(markdown, entities))

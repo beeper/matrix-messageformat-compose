@@ -204,10 +204,12 @@ class HtmlToMarkdownTest {
     }
 
     @Test
-    fun plainTextStaysLiteral() {
+    fun plainTextKeepsItsTextAndGetsRoomMentionsIfAllowed() {
+        assertEquals(MatrixMarkdownContent("*a*\n\n@room"), parser.fromPlainText("*a*\n\n@room"))
         assertEquals(
-            MatrixMarkdownContent("a \\<b> 2\\*3\n\nc  d @room", listOf(MatrixInlineEntity.RoomMention(18, 23))),
-            parser.fromPlainText("a <b> 2*3\n\nc  d @room", allowRoomMention = true),
+            MatrixMarkdownContent("*a*\n\n@All @All", listOf(MatrixInlineEntity.RoomMention(5, 9), MatrixInlineEntity.RoomMention(10, 14))),
+            MatrixMarkdownParser(MarkdownFeature.ALL, MatrixBodyPreFormatStyle(formatRoomMention = { "@All" }))
+                .fromPlainText("*a*\n\n@room @room", allowRoomMention = true),
         )
     }
 
