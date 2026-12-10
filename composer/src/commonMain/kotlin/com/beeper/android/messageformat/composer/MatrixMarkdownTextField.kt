@@ -76,9 +76,9 @@ import kotlin.math.roundToInt
  * a tap on a mark, but not of a drag or long press, with the bounds of the mark on the tapped line. The tap
  * still places the cursor.
  * [inputTransformation] transforms the user's input before the field keeps its entities in step with it.
- * Copying and cutting keep the entities in the clip, and pasting such a clip brings them back. Pasting HTML, such as
- * a message copied with [messageClipEntry], inserts it as markdown. On desktop, where the field's paste can't do
- * this, paste [readComposerContent] from the app's own paste handling.
+ * Copying and cutting keep the entities in the clip, and pasting such a clip brings them back. Pasting HTML or a
+ * message copied with [messageClipEntry] inserts it as markdown. On desktop, where the field's paste can't do this,
+ * paste [readComposerContent] from the app's own paste handling.
  */
 @Composable
 fun MatrixMarkdownTextField(
