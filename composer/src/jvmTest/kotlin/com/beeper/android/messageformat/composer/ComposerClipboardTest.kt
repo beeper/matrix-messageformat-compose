@@ -55,6 +55,13 @@ class ComposerClipboardTest {
     }
 
     @Test
+    fun messageWithoutHtmlPastesItsBodyInsteadOfTheText() {
+        val clip = messageClipEntry("hi @room", html = null, roomMention = true, text = "hi @everyone")
+        assertEquals("hi @everyone", clip.readText())
+        assertEquals(MatrixMarkdownContent("hi @room", listOf(MatrixInlineEntity.RoomMention(3, 8))), clip.readComposerContent(parser))
+    }
+
+    @Test
     fun otherAppsHtmlIsLeftToThePlainPaste() {
         assertEquals(null, clipEntry("hi", html = "<b>hi</b>", extras = emptyMap()).readComposerContent(parser))
     }

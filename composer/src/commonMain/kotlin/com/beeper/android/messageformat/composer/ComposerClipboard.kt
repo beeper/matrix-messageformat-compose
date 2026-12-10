@@ -17,6 +17,7 @@ import kotlinx.serialization.json.Json
 
 private const val ENTITIES_KEY = "com.beeper.android.messageformat.entities.v1"
 private const val ROOM_MENTION_KEY = "com.beeper.android.messageformat.room_mention.v1"
+private const val BODY_KEY = "com.beeper.android.messageformat.body.v1"
 
 // Android passes the whole clip through one Binder transaction
 private const val MAX_CLIP_DATA_LENGTH = 64 * 1024
@@ -34,9 +35,16 @@ fun composerClipEntry(content: MatrixMarkdownContent): ClipEntry {
 /**
  * A clip of a message: its plain [body] and its [html], if it has any, which a composer pastes as markdown.
  * [roomMention] is whether the message mentions the room, so that a composer keeps such a mention.
+ * Other apps paste [text], such as the body with its room mention shown as the app shows it.
  */
-fun messageClipEntry(body: String, html: String?, roomMention: Boolean = false): ClipEntry =
-    clipEntry(body, html?.takeIf { it.length <= MAX_CLIP_DATA_LENGTH }, mapOf(ROOM_MENTION_KEY to roomMention.toString()))
+fun messageClipEntry(body: String, html: String?, roomMention: Boolean = false, text: String = body): ClipEntry {
+    val usableHtml = html?.takeIf { it.length <= MAX_CLIP_DATA_LENGTH }
+    val extras = buildMap {
+        put(ROOM_MENTION_KEY, roomMention.toString())
+        if (usableHtml == null && text != body && body.length <= MAX_CLIP_DATA_LENGTH) put(BODY_KEY, body)
+    }
+    return clipEntry(text, usableHtml, extras)
+}
 
 /**
  * What a composer pastes for this clip as markdown in what [parser] supports: a composer clip with its entities, or
@@ -51,7 +59,7 @@ fun ClipEntry.readComposerContent(parser: MatrixMarkdownParser): MatrixMarkdownC
         if (html != null) {
             parser.fromHtml(html, allowRoomMention = roomMention)
         } else {
-            readText()?.let { parser.fromPlainText(it, allowRoomMention = roomMention) }
+            (readExtra(BODY_KEY) ?: readText())?.let { parser.fromPlainText(it, allowRoomMention = roomMention) }
         }
     }.getOrNull()
 }
