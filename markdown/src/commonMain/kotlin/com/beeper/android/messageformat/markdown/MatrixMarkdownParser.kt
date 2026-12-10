@@ -63,6 +63,10 @@ class MatrixMarkdownParser(
     fun fromHtml(html: String, allowRoomMention: Boolean = false): MatrixMarkdownContent =
         HtmlToMarkdown(flavour, preFormatStyle, allowRoomMention).convert(html)
 
+    /** Converts the plain [text] of a message without HTML into composer content, as [fromHtml] does for HTML. */
+    fun fromPlainText(text: String, allowRoomMention: Boolean = false): MatrixMarkdownContent =
+        fromHtml(escapeHtml(text).replace("\n", "<br>"), allowRoomMention)
+
     fun toDraft(markdown: String, entities: List<MatrixInlineEntity> = emptyList()): MatrixFormattedMessageDraft =
         toDraft(MatrixMarkdownContent(markdown, entities))
 

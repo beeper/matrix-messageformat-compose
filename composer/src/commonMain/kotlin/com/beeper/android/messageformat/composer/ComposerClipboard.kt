@@ -32,22 +32,27 @@ fun composerClipEntry(content: MatrixMarkdownContent): ClipEntry {
 }
 
 /**
- * A clip of a formatted message: its plain [body] and its [html], which a composer pastes as markdown.
- * [roomMention] is whether the message mentions the room, so that a composer keeps such a mention in the HTML.
+ * A clip of a message: its plain [body] and its [html], if it has any, which a composer pastes as markdown.
+ * [roomMention] is whether the message mentions the room, so that a composer keeps such a mention.
  */
-fun formattedClipEntry(body: String, html: String, roomMention: Boolean = false): ClipEntry {
-    if (html.length > MAX_CLIP_DATA_LENGTH) return clipEntry(body, html = null, extras = emptyMap())
-    return clipEntry(body, html, if (roomMention) mapOf(ROOM_MENTION_KEY to "true") else emptyMap())
-}
+fun messageClipEntry(body: String, html: String?, roomMention: Boolean = false): ClipEntry =
+    clipEntry(body, html?.takeIf { it.length <= MAX_CLIP_DATA_LENGTH }, mapOf(ROOM_MENTION_KEY to roomMention.toString()))
 
 /**
- * What a composer pastes for this clip: a composer clip with its entities, or else its HTML as markdown in what
- * [parser] supports. Null for a clip with neither, which is pasted as plain text.
+ * What a composer pastes for this clip as markdown in what [parser] supports: a composer clip with its entities,
+ * HTML, or a message without HTML. Null for any other clip, which is pasted as plain text.
  */
 fun ClipEntry.readComposerContent(parser: MatrixMarkdownParser): MatrixMarkdownContent? {
     readComposerEntities()?.let { return it }
-    val html = readHtml()?.takeIf { it.isNotBlank() } ?: return null
-    return runCatching { parser.fromHtml(html, allowRoomMention = readExtra(ROOM_MENTION_KEY) == "true") }.getOrNull()
+    val roomMention = readExtra(ROOM_MENTION_KEY)
+    val html = readHtml()?.takeIf { it.isNotBlank() }
+    return runCatching {
+        when {
+            html != null -> parser.fromHtml(html, allowRoomMention = roomMention == "true")
+            roomMention != null -> readText()?.let { parser.fromPlainText(it, allowRoomMention = roomMention == "true") }
+            else -> null
+        }
+    }.getOrNull()
 }
 
 private fun ClipEntry.readComposerEntities(): MatrixMarkdownContent? {

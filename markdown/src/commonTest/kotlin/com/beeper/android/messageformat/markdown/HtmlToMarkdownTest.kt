@@ -204,6 +204,14 @@ class HtmlToMarkdownTest {
     }
 
     @Test
+    fun plainTextStaysLiteral() {
+        assertEquals(
+            MatrixMarkdownContent("a \\<b> 2\\*3\n\nc  d @room", listOf(MatrixInlineEntity.RoomMention(18, 23))),
+            parser.fromPlainText("a <b> 2*3\n\nc  d @room", allowRoomMention = true),
+        )
+    }
+
+    @Test
     fun roomMentionsBecomeEntitiesOnlyIfAllowed() {
         val html = "hi @room, <strong>@room</strong> <code>@room</code>"
         assertEquals(MatrixMarkdownContent("hi @room, **@room** `@room`", emptyList()), parser.fromHtml(html))

@@ -29,19 +29,29 @@ class ComposerClipboardTest {
     }
 
     @Test
-    fun formattedClipPastesAsMarkdown() {
-        val clip = formattedClipEntry("hi @room", "<strong>hi</strong> @room")
+    fun messageHtmlPastesAsMarkdown() {
+        val clip = messageClipEntry("hi @room", "<strong>hi</strong> @room")
         assertEquals("hi @room", clip.readText())
         assertEquals(MatrixMarkdownContent("**hi** @room"), clip.readComposerContent(parser))
     }
 
     @Test
-    fun formattedClipKeepsARoomMentionOnlyIfTheMessageHasOne() {
-        val clip = formattedClipEntry("hi @room", "<strong>hi</strong> @room", roomMention = true)
+    fun messageHtmlKeepsARoomMentionOnlyIfTheMessageHasOne() {
+        val clip = messageClipEntry("hi @room", "<strong>hi</strong> @room", roomMention = true)
         assertEquals(
             MatrixMarkdownContent("**hi** @room", listOf(MatrixInlineEntity.RoomMention(7, 12))),
             clip.readComposerContent(parser),
         )
+    }
+
+    @Test
+    fun messageWithoutHtmlPastesLiterally() {
+        val clip = messageClipEntry("2*3 @room\nok", html = null, roomMention = true)
+        assertEquals(
+            MatrixMarkdownContent("2\\*3 @room\nok", listOf(MatrixInlineEntity.RoomMention(5, 10))),
+            clip.readComposerContent(parser),
+        )
+        assertEquals(MatrixMarkdownContent("2\\*3 @room\nok"), messageClipEntry("2*3 @room\nok", html = null).readComposerContent(parser))
     }
 
     @Test
