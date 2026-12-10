@@ -39,18 +39,19 @@ fun messageClipEntry(body: String, html: String?, roomMention: Boolean = false):
     clipEntry(body, html?.takeIf { it.length <= MAX_CLIP_DATA_LENGTH }, mapOf(ROOM_MENTION_KEY to roomMention.toString()))
 
 /**
- * What a composer pastes for this clip as markdown in what [parser] supports: a composer clip with its entities,
- * HTML, or a message without HTML. Null for any other clip, which is pasted as plain text.
+ * What a composer pastes for this clip as markdown in what [parser] supports: a composer clip with its entities, or
+ * a message clip from [messageClipEntry]. Null for any other clip, which is pasted as plain text.
  */
 fun ClipEntry.readComposerContent(parser: MatrixMarkdownParser): MatrixMarkdownContent? {
     readComposerEntities()?.let { return it }
-    val roomMention = readExtra(ROOM_MENTION_KEY)
+    // Other apps' HTML can rely on CSS, such as code that keeps its indentation only through white-space
+    val roomMention = readExtra(ROOM_MENTION_KEY)?.toBooleanStrictOrNull() ?: return null
     val html = readHtml()?.takeIf { it.isNotBlank() }
     return runCatching {
-        when {
-            html != null -> parser.fromHtml(html, allowRoomMention = roomMention == "true")
-            roomMention != null -> readText()?.let { parser.fromPlainText(it, allowRoomMention = roomMention == "true") }
-            else -> null
+        if (html != null) {
+            parser.fromHtml(html, allowRoomMention = roomMention)
+        } else {
+            readText()?.let { parser.fromPlainText(it, allowRoomMention = roomMention) }
         }
     }.getOrNull()
 }

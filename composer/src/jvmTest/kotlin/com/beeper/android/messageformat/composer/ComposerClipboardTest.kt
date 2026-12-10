@@ -55,6 +55,11 @@ class ComposerClipboardTest {
     }
 
     @Test
+    fun otherAppsHtmlIsLeftToThePlainPaste() {
+        assertEquals(null, clipEntry("hi", html = "<b>hi</b>", extras = emptyMap()).readComposerContent(parser))
+    }
+
+    @Test
     fun plainClipIsLeftToThePlainPaste() {
         assertEquals(null, clipEntry("hi", html = null, extras = emptyMap()).readComposerContent(parser))
     }
