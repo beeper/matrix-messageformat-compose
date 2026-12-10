@@ -124,6 +124,11 @@ class MatrixMarkdownTextFieldState(
         textAfter: String = "",
         entity: (start: Int, end: Int) -> MatrixInlineEntity,
     ) {
+        insertContent(MatrixMarkdownContent(visibleText + textAfter, listOf(entity(0, visibleText.length))), replaced)
+    }
+
+    /** Replaces [replaced] with [inserted] and its entities, in one edit. The cursor ends up after [inserted]. */
+    fun insertContent(inserted: MatrixMarkdownContent, replaced: TextRange = selection) {
         textFieldState.edit {
             val previous = contentFor(originalText)
             delete(replaced.min, replaced.max)
@@ -131,15 +136,16 @@ class MatrixMarkdownTextFieldState(
             // Reconciling may delete what is left of a cut entity, moving the cursor to the insertion point
             val kept = reconcile(previous.entities)
             val start = selection.start
-            val inserted = visibleText + textAfter
-            replace(start, start, inserted)
-            val shifted = kept.map {
-                if (it.start >= start) it.moved(it.start + inserted.length, it.end + inserted.length) else it
-            }
-            align(previous, shifted + entity(start, start + visibleText.length), asCharSequence())
-            selection = TextRange(start + inserted.length)
+            val length = inserted.text.length
+            replace(start, start, inserted.text)
+            val shifted = kept.map { if (it.start >= start) it.moved(it.start + length, it.end + length) else it }
+            align(previous, shifted + inserted.entities.map { it.moved(it.start + start, it.end + start) }, asCharSequence())
+            selection = TextRange(start + length)
         }
     }
+
+    /** The selected text with its entities, or null when nothing is selected. */
+    fun selectedContent(): MatrixMarkdownContent? = selection.takeUnless { it.collapsed }?.let { content.slice(it) }
 
     fun insertText(text: String) {
         edit { replace(selection.min, selection.max, text) }
@@ -357,3 +363,8 @@ private class ContentHistory {
         const val CAPACITY = 100
     }
 }
+
+internal fun MatrixMarkdownContent.slice(range: TextRange): MatrixMarkdownContent = MatrixMarkdownContent(
+    text.substring(range.min, range.max),
+    entities.map { it.moved(it.start - range.min, it.end - range.min) },
+)

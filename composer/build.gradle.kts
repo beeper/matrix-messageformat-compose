@@ -37,6 +37,7 @@ kotlin {
                 implementation(compose.foundation)
                 implementation(compose.ui)
                 implementation(libs.kermit)
+                implementation(libs.kotlinx.serialization.json)
             }
         }
 

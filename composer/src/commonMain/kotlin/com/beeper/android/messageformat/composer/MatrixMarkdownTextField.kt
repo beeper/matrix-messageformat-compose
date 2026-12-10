@@ -15,6 +15,7 @@ import androidx.compose.foundation.text.input.KeyboardActionHandler
 import androidx.compose.foundation.text.input.TextFieldDecorator
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -41,6 +42,7 @@ import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.node.Ref
+import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextStyle
@@ -74,6 +76,9 @@ import kotlin.math.roundToInt
  * a tap on a mark, but not of a drag or long press, with the bounds of the mark on the tapped line. The tap
  * still places the cursor.
  * [inputTransformation] transforms the user's input before the field keeps its entities in step with it.
+ * Copying and cutting keep the entities in the clip, and pasting such a clip brings them back. Pasting HTML, such as
+ * a message copied with [formattedClipEntry], inserts it as markdown. On desktop, where the field's paste can't do
+ * this, paste [readComposerContent] from the app's own paste handling.
  */
 @Composable
 fun MatrixMarkdownTextField(
@@ -168,48 +173,51 @@ fun MatrixMarkdownTextField(
                 }
             }
         }
-    BasicTextField(
-        state = state.textFieldState,
-        modifier = modifier
-            .onPreviewKeyEvent { event ->
-                if (event.key in NAVIGATION_KEYS) state.navigatingByKey = event.type == KeyEventType.KeyDown
-                false
-            }
-            // The key up of a key held while focus is lost goes elsewhere
-            .onFocusChanged { if (!it.hasFocus) state.navigatingByKey = false },
-        enabled = enabled,
-        readOnly = readOnly,
-        inputTransformation = remember(state, inputTransformation) { state.inputTransformationAfter(inputTransformation) },
-        textStyle = textStyle,
-        keyboardOptions = keyboardOptions,
-        onKeyboardAction = onKeyboardAction,
-        lineLimits = lineLimits,
-        onTextLayout = { getResult -> layoutProvider = getResult },
-        interactionSource = interactionSource,
-        cursorBrush = cursorBrush,
-        outputTransformation = outputTransformation,
-        scrollState = scrollState,
-        decorator = { innerTextField ->
-            val decorated: @Composable () -> Unit = {
-                Box(backgrounds.then(markClicks).clipToBounds(), propagateMinConstraints = true) {
-                    if (placeholder != null && state.text.isEmpty()) placeholder()
-                    innerTextField()
-                    if (imageContent != null) {
-                        InlineImages(
-                            render = render,
-                            image = { entity ->
-                                val alternateText = entity.image.emoteFallbackText ?: entity.image.alt.orEmpty()
-                                imageContent[entity.image.id]?.children?.invoke(alternateText)
-                            },
-                            layout = { layoutProvider?.invoke() },
-                            scrollOffset = ::scrollOffset,
-                        )
+    CompositionLocalProvider(LocalClipboard provides rememberComposerClipboard(state, renderer)) {
+        BasicTextField(
+            state = state.textFieldState,
+            modifier = modifier
+                .onPreviewKeyEvent { event ->
+                    if (event.key in NAVIGATION_KEYS) state.navigatingByKey = event.type == KeyEventType.KeyDown
+                    false
+                }
+                // The key up of a key held while focus is lost goes elsewhere
+                .onFocusChanged { if (!it.hasFocus) state.navigatingByKey = false }
+                .composerPaste(state, parser),
+            enabled = enabled,
+            readOnly = readOnly,
+            inputTransformation = remember(state, inputTransformation) { state.inputTransformationAfter(inputTransformation) },
+            textStyle = textStyle,
+            keyboardOptions = keyboardOptions,
+            onKeyboardAction = onKeyboardAction,
+            lineLimits = lineLimits,
+            onTextLayout = { getResult -> layoutProvider = getResult },
+            interactionSource = interactionSource,
+            cursorBrush = cursorBrush,
+            outputTransformation = outputTransformation,
+            scrollState = scrollState,
+            decorator = { innerTextField ->
+                val decorated: @Composable () -> Unit = {
+                    Box(backgrounds.then(markClicks).clipToBounds(), propagateMinConstraints = true) {
+                        if (placeholder != null && state.text.isEmpty()) placeholder()
+                        innerTextField()
+                        if (imageContent != null) {
+                            InlineImages(
+                                render = render,
+                                image = { entity ->
+                                    val alternateText = entity.image.emoteFallbackText ?: entity.image.alt.orEmpty()
+                                    imageContent[entity.image.id]?.children?.invoke(alternateText)
+                                },
+                                layout = { layoutProvider?.invoke() },
+                                scrollOffset = ::scrollOffset,
+                            )
+                        }
                     }
                 }
-            }
-            if (decorator != null) decorator.Decoration(decorated) else decorated()
-        },
-    )
+                if (decorator != null) decorator.Decoration(decorated) else decorated()
+            },
+        )
+    }
 }
 
 private val NAVIGATION_KEYS = setOf(

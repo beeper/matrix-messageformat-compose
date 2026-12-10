@@ -1,0 +1,51 @@
+package com.beeper.android.messageformat.composer
+
+import com.beeper.android.messageformat.markdown.MarkdownFeature
+import com.beeper.android.messageformat.markdown.MatrixInlineEntity
+import com.beeper.android.messageformat.markdown.MatrixMarkdownContent
+import com.beeper.android.messageformat.markdown.MatrixMarkdownParser
+import kotlin.test.Test
+import kotlin.test.assertEquals
+
+class ComposerClipboardTest {
+
+    private val parser = MatrixMarkdownParser(MarkdownFeature.ALL)
+
+    @Test
+    fun composerClipKeepsItsEntities() {
+        val content = MatrixMarkdownContent(
+            "**hi** @Alice @room",
+            listOf(MatrixInlineEntity.UserMention(7, 13, "@alice:example.org"), MatrixInlineEntity.RoomMention(14, 19)),
+        )
+        val clip = composerClipEntry(content)
+        assertEquals("**hi** @Alice @room", clip.readText())
+        assertEquals(null, clip.readHtml())
+        assertEquals(content, clip.readComposerContent(parser))
+    }
+
+    @Test
+    fun composerClipWithoutEntitiesIsPlainText() {
+        assertEquals(null, composerClipEntry(MatrixMarkdownContent("**hi**")).readComposerContent(parser))
+    }
+
+    @Test
+    fun formattedClipPastesAsMarkdown() {
+        val clip = formattedClipEntry("hi @room", "<strong>hi</strong> @room")
+        assertEquals("hi @room", clip.readText())
+        assertEquals(MatrixMarkdownContent("**hi** @room"), clip.readComposerContent(parser))
+    }
+
+    @Test
+    fun formattedClipKeepsARoomMentionOnlyIfTheMessageHasOne() {
+        val clip = formattedClipEntry("hi @room", "<strong>hi</strong> @room", roomMention = true)
+        assertEquals(
+            MatrixMarkdownContent("**hi** @room", listOf(MatrixInlineEntity.RoomMention(7, 12))),
+            clip.readComposerContent(parser),
+        )
+    }
+
+    @Test
+    fun plainClipIsLeftToThePlainPaste() {
+        assertEquals(null, clipEntry("hi", html = null, extras = emptyMap()).readComposerContent(parser))
+    }
+}
