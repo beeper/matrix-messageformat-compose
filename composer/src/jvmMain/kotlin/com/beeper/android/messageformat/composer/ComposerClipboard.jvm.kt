@@ -3,11 +3,13 @@
 package com.beeper.android.messageformat.composer
 
 import androidx.compose.ui.ExperimentalComposeUiApi
+import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.ClipEntry
 import androidx.compose.ui.platform.Clipboard
 import androidx.compose.ui.platform.NativeClipboard
 import androidx.compose.ui.platform.asAwtTransferable
+import com.beeper.android.messageformat.markdown.MatrixMarkdownContent
 import com.beeper.android.messageformat.markdown.MatrixMarkdownParser
 import com.beeper.android.messageformat.markdown.PastedEntity
 import java.awt.datatransfer.DataFlavor
@@ -65,3 +67,10 @@ internal actual fun Modifier.composerPaste(
     allowRoomMention: Boolean,
     resolveEntity: (PastedEntity) -> PastedEntity?,
 ): Modifier = this
+
+@Composable
+internal actual fun rememberCommittedPasteReader(
+    parser: MatrixMarkdownParser,
+    allowRoomMention: Boolean,
+    resolveEntity: (PastedEntity) -> PastedEntity?,
+): ((String) -> MatrixMarkdownContent?)? = null

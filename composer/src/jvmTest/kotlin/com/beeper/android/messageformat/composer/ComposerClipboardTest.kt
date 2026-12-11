@@ -29,6 +29,19 @@ class ComposerClipboardTest {
     }
 
     @Test
+    fun committedPasteOfAFormattedClipIsItsContent() {
+        val clip = messageClipEntry("hi there", "<strong>hi</strong> there")
+        assertEquals(MatrixMarkdownContent("**hi** there"), clip.readCommittedPaste("hi there", parser, true) { it })
+        assertEquals(null, clip.readCommittedPaste("hi", parser, true) { it })
+    }
+
+    @Test
+    fun committedPasteOfAnUnformattedClipStaysAsCommitted() {
+        val clip = messageClipEntry("hi there", html = null)
+        assertEquals(null, clip.readCommittedPaste("hi there", parser, true) { it })
+    }
+
+    @Test
     fun messageHtmlPastesAsMarkdown() {
         val clip = messageClipEntry("hi @room", "<strong>hi</strong> @room")
         assertEquals("hi @room", clip.readText())

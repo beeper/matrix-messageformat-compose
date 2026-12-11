@@ -16,8 +16,8 @@ import com.beeper.android.messageformat.markdown.MatrixMarkdownParser
 import com.beeper.android.messageformat.markdown.PastedEntity
 import kotlinx.serialization.json.Json
 
-private const val ENTITIES_KEY = "com.beeper.android.messageformat.entities.v1"
-private const val ROOM_MENTION_KEY = "com.beeper.android.messageformat.room_mention.v1"
+internal const val ENTITIES_KEY = "com.beeper.android.messageformat.entities.v1"
+internal const val ROOM_MENTION_KEY = "com.beeper.android.messageformat.room_mention.v1"
 
 // Android passes the whole clip through one Binder transaction
 private const val MAX_CLIP_DATA_LENGTH = 64 * 1024
@@ -52,6 +52,21 @@ fun ClipEntry.readComposerContent(
 ): MatrixMarkdownContent? {
     val content = readComposerEntities() ?: readMessage(parser) ?: return null
     return parser.resolvePasted(content, allowRoomMention, resolveEntity)
+}
+
+/**
+ * What a composer pastes for this clip in place of [committed], the text that a keyboard pasted from it, if the clip
+ * is formatted and [committed] is all of its text.
+ */
+internal fun ClipEntry.readCommittedPaste(
+    committed: String,
+    parser: MatrixMarkdownParser,
+    allowRoomMention: Boolean,
+    resolveEntity: (PastedEntity) -> PastedEntity?,
+): MatrixMarkdownContent? {
+    if (readText() != committed) return null
+    return readComposerContent(parser, allowRoomMention, resolveEntity)
+        ?.takeIf { it.entities.isNotEmpty() || it.text != committed }
 }
 
 private fun ClipEntry.readMessage(parser: MatrixMarkdownParser): MatrixMarkdownContent? {
@@ -94,6 +109,17 @@ internal expect fun Modifier.composerPaste(
     allowRoomMention: Boolean,
     resolveEntity: (PastedEntity) -> PastedEntity?,
 ): Modifier
+
+/**
+ * Reads [readCommittedPaste] of the current clip, where keyboards can paste text that the field's paste doesn't see.
+ * Null where they can't.
+ */
+@Composable
+internal expect fun rememberCommittedPasteReader(
+    parser: MatrixMarkdownParser,
+    allowRoomMention: Boolean,
+    resolveEntity: (PastedEntity) -> PastedEntity?,
+): ((String) -> MatrixMarkdownContent?)?
 
 /** The clipboard for the text field of [state], which adds the entities to what the field copies or cuts. */
 @Composable

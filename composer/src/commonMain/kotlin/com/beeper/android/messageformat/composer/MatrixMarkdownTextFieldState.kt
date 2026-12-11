@@ -81,9 +81,33 @@ class MatrixMarkdownTextFieldState(
 
     internal val inputTransformation: InputTransformation = InputTransformation { update(stepped = navigatingByKey) }
 
-    /** [inputTransformation] after [first], so that entities follow what [first] made of the input. */
-    internal fun inputTransformationAfter(first: InputTransformation?): InputTransformation =
-        first?.then(inputTransformation) ?: inputTransformation
+    /**
+     * [inputTransformation] after [first], so that entities follow what [first] made of the input.
+     * [readPaste] gets text that the input put in place of the selection, and returns what to insert instead when
+     * that text is a paste of a formatted clip.
+     */
+    internal fun inputTransformationAfter(
+        first: InputTransformation?,
+        readPaste: ((String) -> MatrixMarkdownContent?)? = null,
+    ): InputTransformation {
+        val own = if (readPaste == null) inputTransformation else InputTransformation {
+            if (!replacePaste(readPaste)) update(stepped = navigatingByKey)
+        }
+        return first?.then(own) ?: own
+    }
+
+    // Keyboards paste by committing the clip's text, which bypasses the field's content receiver
+    private fun TextFieldBuffer.replacePaste(readPaste: (String) -> MatrixMarkdownContent?): Boolean {
+        if (changes.changeCount != 1) return false
+        val original = changes.getOriginalRange(0)
+        if (original.min != originalSelection.min || original.max != originalSelection.max) return false
+        // Single typed characters are never a paste worth reading the clipboard for
+        val range = changes.getRange(0).takeIf { it.length >= 2 } ?: return false
+        val pasted = readPaste(asCharSequence().substring(range.min, range.max)) ?: return false
+        revertAllChanges()
+        insertContent(pasted, originalSelection)
+        return true
+    }
 
     /** Whether a navigation key is held, so that it and not a pointer moves the selection. */
     internal var navigatingByKey = false
@@ -129,19 +153,21 @@ class MatrixMarkdownTextFieldState(
 
     /** Replaces [replaced] with [inserted] and its entities, in one edit. The cursor ends up after [inserted]. */
     fun insertContent(inserted: MatrixMarkdownContent, replaced: TextRange = selection) {
-        textFieldState.edit {
-            val previous = contentFor(originalText)
-            delete(replaced.min, replaced.max)
-            selection = TextRange(replaced.min)
-            // Reconciling may delete what is left of a cut entity, moving the cursor to the insertion point
-            val kept = reconcile(previous.entities)
-            val start = selection.start
-            val length = inserted.text.length
-            replace(start, start, inserted.text)
-            val shifted = kept.map { if (it.start >= start) it.moved(it.start + length, it.end + length) else it }
-            align(previous, shifted + inserted.entities.map { it.moved(it.start + start, it.end + start) }, asCharSequence())
-            selection = TextRange(start + length)
-        }
+        textFieldState.edit { insertContent(inserted, replaced) }
+    }
+
+    private fun TextFieldBuffer.insertContent(inserted: MatrixMarkdownContent, replaced: TextRange) {
+        val previous = contentFor(originalText)
+        delete(replaced.min, replaced.max)
+        selection = TextRange(replaced.min)
+        // Reconciling may delete what is left of a cut entity, moving the cursor to the insertion point
+        val kept = reconcile(previous.entities)
+        val start = selection.start
+        val length = inserted.text.length
+        replace(start, start, inserted.text)
+        val shifted = kept.map { if (it.start >= start) it.moved(it.start + length, it.end + length) else it }
+        align(previous, shifted + inserted.entities.map { it.moved(it.start + start, it.end + start) }, asCharSequence())
+        selection = TextRange(start + length)
     }
 
     /** The selected text with its entities, or null when nothing is selected. */

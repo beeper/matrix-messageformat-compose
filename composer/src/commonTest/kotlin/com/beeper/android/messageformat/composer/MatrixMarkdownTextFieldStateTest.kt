@@ -285,6 +285,53 @@ class MatrixMarkdownTextFieldStateTest {
         state.assertState(">> hi @Alice there!", alice(6, 12))
     }
 
+    private fun MatrixMarkdownTextFieldState.inputWithPaste(
+        readPaste: (String) -> MatrixMarkdownContent?,
+        block: TextFieldBuffer.() -> Unit,
+    ) {
+        textFieldState.edit {
+            block()
+            with(inputTransformationAfter(null, readPaste)) { transformInput() }
+        }
+    }
+
+    @Test
+    fun committedPasteOfTheSelectionInsertsTheClipContent() {
+        val state = state()
+        state.edit { selection = TextRange(10, 15) }
+        state.inputWithPaste({ MatrixMarkdownContent("@Bob", listOf(bob(0, 4))).takeIf { _ -> it == "@Bob" } }) {
+            replace(10, 15, "@Bob")
+        }
+        state.assertState("hi @Alice @Bob", alice(3, 9), bob(10, 14))
+        assertEquals(TextRange(14), state.textFieldState.selection)
+    }
+
+    @Test
+    fun committedTextOutsideTheSelectionIsNoPaste() {
+        val state = MatrixMarkdownTextFieldState("hi teh")
+        val read = mutableListOf<String>()
+        // As a keyboard's correction replaces the word before the cursor
+        state.inputWithPaste({ read += it; null }) { replace(3, 6, "the") }
+        state.assertState("hi the")
+        assertEquals(emptyList(), read)
+    }
+
+    @Test
+    fun singleTypedCharactersAreNoPaste() {
+        val state = state()
+        val read = mutableListOf<String>()
+        state.inputWithPaste({ read += it; MatrixMarkdownContent("x") }) { replace(length, length, "!") }
+        state.assertState("hi @Alice there!", alice(3, 9))
+        assertEquals(emptyList(), read)
+    }
+
+    @Test
+    fun committedTextOfAnotherClipStaysAsCommitted() {
+        val state = state()
+        state.inputWithPaste({ null }) { replace(length, length, " ok") }
+        state.assertState("hi @Alice there ok", alice(3, 9))
+    }
+
     @Test
     fun insertEntityAddsNoTextOfItsOwn() {
         val state = MatrixMarkdownTextFieldState("hey @al")
