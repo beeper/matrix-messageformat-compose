@@ -43,7 +43,8 @@ fun messageClipEntry(body: String, html: String?, roomMention: Boolean = false):
  * What a composer pastes for this clip as markdown in what [parser] supports: a composer clip with its entities, or
  * a message clip from [messageClipEntry]. Null for any other clip, which is pasted as plain text.
  * Room mentions are kept only if [allowRoomMention], such as when the user may mention the room, and only where they
- * show as [parser] shows them, since the clip text is pasted as it is.
+ * show as [parser] shows them, since the clip text is pasted as it is. User mentions come without a
+ * [MatrixInlineEntity.UserMention.contentText], which the app can set again for the chat they are pasted into.
  */
 fun ClipEntry.readComposerContent(parser: MatrixMarkdownParser, allowRoomMention: Boolean = true): MatrixMarkdownContent? {
     readComposerEntities()?.let { content ->
@@ -66,8 +67,10 @@ private fun ClipEntry.readComposerEntities(): MatrixMarkdownContent? {
     val payload = readExtra(ENTITIES_KEY)?.takeIf { it.length <= MAX_CLIP_DATA_LENGTH } ?: return null
     val text = readText() ?: return null
     val entities = runCatching { json.decodeFromString<List<MatrixInlineEntity>>(payload) }.getOrNull() ?: return null
+    // Any app can write this clip, so a mention must not send other text than it shows
+    val shownAsSent = entities.map { if (it is MatrixInlineEntity.UserMention) it.copy(contentText = null) else it }
     // Entities that no longer fit the text mean that something else changed the clip
-    return MatrixMarkdownContent(text, entities).takeIf { it.entities.size == entities.size }
+    return MatrixMarkdownContent(text, shownAsSent).takeIf { it.entities.size == entities.size }
 }
 
 internal expect fun clipEntry(text: String, html: String?, extras: Map<String, String>): ClipEntry

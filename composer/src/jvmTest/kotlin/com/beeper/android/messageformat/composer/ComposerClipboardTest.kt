@@ -70,6 +70,17 @@ class ComposerClipboardTest {
     }
 
     @Test
+    fun pastedUserMentionsSendWhatTheyShow() {
+        val clip = composerClipEntry(
+            MatrixMarkdownContent("hi @Alice", listOf(MatrixInlineEntity.UserMention(3, 9, "@alice:example.org", contentText = "@Mallory"))),
+        )
+        assertEquals(
+            MatrixMarkdownContent("hi @Alice", listOf(MatrixInlineEntity.UserMention(3, 9, "@alice:example.org"))),
+            clip.readComposerContent(parser),
+        )
+    }
+
+    @Test
     fun otherAppsHtmlIsLeftToThePlainPaste() {
         assertEquals(null, clipEntry("hi", html = "<b>hi</b>", extras = emptyMap()).readComposerContent(parser))
     }
