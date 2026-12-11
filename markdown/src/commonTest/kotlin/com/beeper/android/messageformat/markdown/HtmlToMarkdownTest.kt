@@ -215,14 +215,14 @@ class HtmlToMarkdownTest {
     }
 
     @Test
-    fun onlyRoomMentionsShownAsStyledAreKept() {
+    fun roomMentionsShownDifferentlyAreDropped() {
         val content = MatrixMarkdownContent(
             "@room @everyone",
             listOf(MatrixInlineEntity.RoomMention(0, 5), MatrixInlineEntity.RoomMention(6, 15)),
         )
         assertEquals(
             MatrixMarkdownContent("@room @everyone", listOf(MatrixInlineEntity.RoomMention(0, 5))),
-            parser.keepRoomMentionsShownAsStyled(content),
+            parser.dropMismatchedRoomMentions(content),
         )
     }
 

@@ -75,8 +75,8 @@ class MatrixMarkdownParser(
         return MatrixMarkdownContent(text, entities)
     }
 
-    /** [content] without the room mentions that don't show as [fromHtml] shows them. */
-    fun keepRoomMentionsShownAsStyled(content: MatrixMarkdownContent): MatrixMarkdownContent {
+    /** [content] without the room mentions whose text differs from what [fromHtml] shows for a room mention. */
+    fun dropMismatchedRoomMentions(content: MatrixMarkdownContent): MatrixMarkdownContent {
         val mention = preFormatStyle.formatRoomMention()
         val kept = content.entities.filter {
             it !is MatrixInlineEntity.RoomMention || content.text.substring(it.start, it.end) == mention

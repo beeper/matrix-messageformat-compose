@@ -47,7 +47,7 @@ fun messageClipEntry(body: String, html: String?, roomMention: Boolean = false):
  */
 fun ClipEntry.readComposerContent(parser: MatrixMarkdownParser, allowRoomMention: Boolean = true): MatrixMarkdownContent? {
     readComposerEntities()?.let { content ->
-        return if (allowRoomMention) parser.keepRoomMentionsShownAsStyled(content)
+        return if (allowRoomMention) parser.dropMismatchedRoomMentions(content)
         else MatrixMarkdownContent(content.text, content.entities.filter { it !is MatrixInlineEntity.RoomMention })
     }
     // Other apps' HTML can rely on CSS, such as code that keeps its indentation only through white-space
