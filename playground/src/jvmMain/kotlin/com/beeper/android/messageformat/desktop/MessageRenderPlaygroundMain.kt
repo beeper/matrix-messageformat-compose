@@ -18,6 +18,10 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.contextmenu.builder.item
+import androidx.compose.foundation.text.contextmenu.data.TextContextMenuKeys
+import androidx.compose.foundation.text.contextmenu.modifier.appendTextContextMenuComponents
+import androidx.compose.foundation.text.contextmenu.modifier.filterTextContextMenuComponents
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.Slider
@@ -56,6 +60,8 @@ import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.ClipEntry
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLocalization
+import androidx.compose.ui.node.Ref
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.style.TextDirection
@@ -407,12 +413,10 @@ fun TextRenderScreen() {
                             .onPreviewKeyEvent { event ->
                                 val paste = event.type == KeyEventType.KeyDown && event.key == Key.V &&
                                     (event.isCtrlPressed || event.isMetaPressed) && !event.isShiftPressed
-                                val content = if (paste) {
-                                    Toolkit.getDefaultToolkit().systemClipboard.getContents(null)
-                                        ?.let { ClipEntry(it).readComposerContent(markdownParser, allowRoomMention) }
-                                } else null
+                                val content = if (paste) readComposerClip(markdownParser, allowRoomMention) else null
                                 content?.let(composerState::insertContent) != null
-                            },
+                            }
+                            .formattedPasteMenuItem(composerState, markdownParser, allowRoomMention),
                         allowFormattedPaste = true,
                         allowPasteRoomMentions = allowRoomMention,
                     )
@@ -499,4 +503,35 @@ fun FooterOverlayLayoutWrapper(
             forceWrapWidth = forceWrapWidth,
         )
     }
+}
+
+private val FormattedPasteKey = Any()
+
+private fun readComposerClip(parser: MatrixMarkdownParser, allowRoomMention: Boolean) =
+    runCatching { Toolkit.getDefaultToolkit().systemClipboard.getContents(null) }.getOrNull()
+        ?.let { ClipEntry(it).readComposerContent(parser, allowRoomMention) }
+
+/**
+ * Replaces the context menu's Paste item while the clipboard holds formatted content. The default items keep a
+ * separator before it, which is fine for the playground.
+ */
+@Composable
+private fun Modifier.formattedPasteMenuItem(
+    state: MatrixMarkdownTextFieldState,
+    parser: MatrixMarkdownParser,
+    allowRoomMention: Boolean,
+): Modifier {
+    val label = LocalLocalization.current.paste
+    // Builders run before filters each time the menu opens, so this is current when the filter reads it
+    val replacesPaste = remember { Ref<Boolean>() }
+    return appendTextContextMenuComponents {
+        val shown = readComposerClip(parser, allowRoomMention)
+        replacesPaste.value = shown != null
+        if (shown != null) {
+            item(FormattedPasteKey, label) {
+                state.insertContent(readComposerClip(parser, allowRoomMention) ?: shown)
+                close()
+            }
+        }
+    }.filterTextContextMenuComponents { it.key != TextContextMenuKeys.PasteKey || replacesPaste.value != true }
 }

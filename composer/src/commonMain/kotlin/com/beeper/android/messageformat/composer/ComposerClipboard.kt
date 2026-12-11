@@ -82,7 +82,6 @@ internal expect fun ClipEntry.readExtra(key: String): String?
 internal expect fun transformingClipboard(base: Clipboard, transform: (ClipEntry?) -> ClipEntry?): Clipboard
 
 /** Pastes [readComposerContent] of a clip into [state], where the platform's paste allows it. */
-@Composable
 internal expect fun Modifier.composerPaste(
     state: MatrixMarkdownTextFieldState,
     parser: MatrixMarkdownParser,
