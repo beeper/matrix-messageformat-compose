@@ -17,8 +17,6 @@ import kotlinx.serialization.json.Json
 
 private const val ENTITIES_KEY = "com.beeper.android.messageformat.entities.v1"
 private const val ROOM_MENTION_KEY = "com.beeper.android.messageformat.room_mention.v1"
-// The body for a composer, when other apps get it with its room mention renamed
-private const val UNRENDERED_BODY_KEY = "com.beeper.android.messageformat.unrendered_body.v1"
 
 // Android passes the whole clip through one Binder transaction
 private const val MAX_CLIP_DATA_LENGTH = 64 * 1024
@@ -36,21 +34,9 @@ fun composerClipEntry(content: MatrixMarkdownContent): ClipEntry {
 /**
  * A clip of a message: its plain [body] and its [html], if it has any, which a composer pastes as markdown.
  * [roomMention] is whether the message mentions the room, so that a composer keeps such a mention.
- * Other apps paste [renderedText], such as the body with its room mention shown as the app shows it.
  */
-fun messageClipEntry(body: String, html: String?, roomMention: Boolean = false, renderedText: String = body): ClipEntry {
-    val usableHtml = html?.takeIf { it.length <= MAX_CLIP_DATA_LENGTH }
-    val storedBody = body.takeIf { usableHtml == null && renderedText != body && it.length <= MAX_CLIP_DATA_LENGTH }
-    // Without HTML or the body, a composer could only paste the text that other apps get
-    if (usableHtml == null && renderedText != body && storedBody == null) {
-        return clipEntry(renderedText, html = null, extras = emptyMap())
-    }
-    val extras = buildMap {
-        put(ROOM_MENTION_KEY, roomMention.toString())
-        if (storedBody != null) put(UNRENDERED_BODY_KEY, storedBody)
-    }
-    return clipEntry(renderedText, usableHtml, extras)
-}
+fun messageClipEntry(body: String, html: String?, roomMention: Boolean = false): ClipEntry =
+    clipEntry(body, html?.takeIf { it.length <= MAX_CLIP_DATA_LENGTH }, mapOf(ROOM_MENTION_KEY to roomMention.toString()))
 
 /**
  * What a composer pastes for this clip as markdown in what [parser] supports: a composer clip with its entities, or
@@ -69,7 +55,7 @@ fun ClipEntry.readComposerContent(parser: MatrixMarkdownParser, allowRoomMention
         if (html != null) {
             parser.fromHtml(html, allowRoomMention = roomMention)
         } else {
-            (readExtra(UNRENDERED_BODY_KEY) ?: readText())?.let { parser.fromPlainText(it, allowRoomMention = roomMention) }
+            readText()?.let { parser.fromPlainText(it, allowRoomMention = roomMention) }
         }
     }.getOrNull()
 }

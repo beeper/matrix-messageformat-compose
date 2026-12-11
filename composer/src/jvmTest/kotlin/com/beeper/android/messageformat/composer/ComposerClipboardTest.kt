@@ -55,24 +55,11 @@ class ComposerClipboardTest {
     }
 
     @Test
-    fun messageWithoutHtmlPastesItsBodyInsteadOfTheRenderedText() {
-        val clip = messageClipEntry("hi @room", html = null, roomMention = true, renderedText = "hi @everyone")
-        assertEquals("hi @everyone", clip.readText())
-        assertEquals(MatrixMarkdownContent("hi @room", listOf(MatrixInlineEntity.RoomMention(3, 8))), clip.readComposerContent(parser))
-    }
-
-    @Test
     fun roomMentionsArePastedOnlyIfAllowed() {
         val composerClip = composerClipEntry(MatrixMarkdownContent("hi @room", listOf(MatrixInlineEntity.RoomMention(3, 8))))
         assertEquals(MatrixMarkdownContent("hi @room"), composerClip.readComposerContent(parser, allowRoomMention = false))
         val messageClip = messageClipEntry("hi @room", "hi @room", roomMention = true)
         assertEquals(MatrixMarkdownContent("hi @room"), messageClip.readComposerContent(parser, allowRoomMention = false))
-    }
-
-    @Test
-    fun messageTooLargeForTheComposerIsLeftToThePlainPaste() {
-        val body = "@room " + "a".repeat(64 * 1024)
-        assertEquals(null, messageClipEntry(body, html = null, roomMention = true, renderedText = "@everyone").readComposerContent(parser))
     }
 
     @Test
