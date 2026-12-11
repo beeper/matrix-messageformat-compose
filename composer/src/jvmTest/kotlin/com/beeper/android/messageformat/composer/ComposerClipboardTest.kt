@@ -70,14 +70,11 @@ class ComposerClipboardTest {
     }
 
     @Test
-    fun pastedUserMentionsAreLookedUpAgain() {
-        val clip = composerClipEntry(
-            MatrixMarkdownContent("hi @Alice", listOf(MatrixInlineEntity.UserMention(3, 9, "@alice:example.org", contentText = "@Forged"))),
-        )
-        assertEquals(
-            MatrixMarkdownContent("hi @Alice", listOf(MatrixInlineEntity.UserMention(3, 9, "@alice:example.org"))),
-            clip.readComposerContent(parser),
-        )
+    fun pastedUserMentionsKeepTheirContentTextUnlessResolvedOtherwise() {
+        val mention = MatrixInlineEntity.UserMention(3, 9, "@alice:example.org", contentText = "Alice")
+        val clip = composerClipEntry(MatrixMarkdownContent("hi @Alice", listOf(mention)))
+        assertEquals(MatrixMarkdownContent("hi @Alice", listOf(mention)), clip.readComposerContent(parser))
+        assertEquals(MatrixMarkdownContent("hi @Alice"), clip.readComposerContent(parser) { null })
     }
 
     @Test

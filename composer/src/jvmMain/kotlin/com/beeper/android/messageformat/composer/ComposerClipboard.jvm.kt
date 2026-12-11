@@ -9,6 +9,7 @@ import androidx.compose.ui.platform.Clipboard
 import androidx.compose.ui.platform.NativeClipboard
 import androidx.compose.ui.platform.asAwtTransferable
 import com.beeper.android.messageformat.markdown.MatrixMarkdownParser
+import com.beeper.android.messageformat.markdown.PastedEntity
 import java.awt.datatransfer.DataFlavor
 import java.awt.datatransfer.StringSelection
 import java.awt.datatransfer.Transferable
@@ -62,4 +63,5 @@ internal actual fun Modifier.composerPaste(
     state: MatrixMarkdownTextFieldState,
     parser: MatrixMarkdownParser,
     allowRoomMention: Boolean,
+    resolveEntity: (PastedEntity) -> PastedEntity?,
 ): Modifier = this

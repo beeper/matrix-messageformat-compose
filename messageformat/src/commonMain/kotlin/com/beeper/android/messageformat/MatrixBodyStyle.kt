@@ -44,10 +44,6 @@ data class MatrixBodyPreFormatStyle(
     val autoLinkUrlPattern: Pattern? = DEFAULT_WEB_URL_PATTERN,
     val autoLinkEmailAddressPattern: Pattern? = DEFAULT_EMAIL_ADDRESS_PATTERN,
     val isValidInlineImageUri: (String) -> Boolean = MatrixPatterns::isValidMatrixUri,
-    /** Whether content pasted into a composer may mention this user. Mentions of other users paste as their text. */
-    val isMentionableUser: (userId: String) -> Boolean = { true },
-    /** What a mention of this user pasted into a composer sends instead of its visible text, if anything. */
-    val userMentionContentText: (userId: String) -> String? = { null },
     /** Set to true if your client supports MSC4144. */
     val stripPerMessageProfileFallback: Boolean = false,
     /**

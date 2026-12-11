@@ -64,6 +64,7 @@ import com.beeper.android.messageformat.perLineBoundingBoxesForRange
 import com.beeper.android.messageformat.markdown.MarkdownFeature
 import com.beeper.android.messageformat.markdown.MatrixInlineEntity
 import com.beeper.android.messageformat.markdown.MatrixMarkdownParser
+import com.beeper.android.messageformat.markdown.PastedEntity
 import kotlin.math.roundToInt
 
 /**
@@ -80,7 +81,8 @@ import kotlin.math.roundToInt
  * back, and pasting a message copied with [messageClipEntry] inserts it as markdown. On Android, [allowFormattedPaste]
  * adds a content receiver, so keyboards may offer the field rich content such as GIFs, which only the app's own
  * receiver can take. On desktop, where the field's paste can't do this, paste [readComposerContent] from the app's
- * own paste handling. Pasted room mentions stay only with [allowPasteRoomMentions].
+ * own paste handling. Pasted room mentions stay only with [allowPasteRoomMentions], and [resolvePastedEntity] makes
+ * of each pasted entity what [MatrixMarkdownParser.resolvePasted] says.
  */
 @Composable
 fun MatrixMarkdownTextField(
@@ -107,6 +109,7 @@ fun MatrixMarkdownTextField(
     decorator: TextFieldDecorator? = null,
     allowFormattedPaste: Boolean = false,
     allowPasteRoomMentions: Boolean = true,
+    resolvePastedEntity: (PastedEntity) -> PastedEntity? = { it },
 ) {
     val parser = remember(features, preFormatStyle) { MatrixMarkdownParser(features, preFormatStyle) }
     val density = LocalDensity.current
@@ -189,7 +192,7 @@ fun MatrixMarkdownTextField(
                 .onFocusChanged { if (!it.hasFocus) state.navigatingByKey = false }
                 .then(
                     if (allowFormattedPaste && enabled && !readOnly) {
-                        Modifier.composerPaste(state, parser, allowPasteRoomMentions)
+                        Modifier.composerPaste(state, parser, allowPasteRoomMentions, resolvePastedEntity)
                     } else {
                         Modifier
                     }

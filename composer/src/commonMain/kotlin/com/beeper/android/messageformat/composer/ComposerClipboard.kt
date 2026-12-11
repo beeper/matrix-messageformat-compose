@@ -13,6 +13,7 @@ import androidx.compose.ui.text.TextRange
 import com.beeper.android.messageformat.markdown.MatrixInlineEntity
 import com.beeper.android.messageformat.markdown.MatrixMarkdownContent
 import com.beeper.android.messageformat.markdown.MatrixMarkdownParser
+import com.beeper.android.messageformat.markdown.PastedEntity
 import kotlinx.serialization.json.Json
 
 private const val ENTITIES_KEY = "com.beeper.android.messageformat.entities.v1"
@@ -42,12 +43,16 @@ fun messageClipEntry(body: String, html: String?, roomMention: Boolean = false):
 /**
  * What a composer pastes for this clip as markdown in what [parser] supports: a composer clip with its entities, or
  * a message clip from [messageClipEntry]. Null for any other clip, which is pasted as plain text.
- * Any app can write such a clip, so its entities are looked up again as [MatrixMarkdownParser.resolvePasted] does.
- * Room mentions are kept only if [allowRoomMention], such as when the user may mention the room.
+ * Any app can write such a clip, so its entities go through [MatrixMarkdownParser.resolvePasted] with
+ * [allowRoomMention] and [resolveEntity].
  */
-fun ClipEntry.readComposerContent(parser: MatrixMarkdownParser, allowRoomMention: Boolean = true): MatrixMarkdownContent? {
+fun ClipEntry.readComposerContent(
+    parser: MatrixMarkdownParser,
+    allowRoomMention: Boolean = true,
+    resolveEntity: (PastedEntity) -> PastedEntity? = { it },
+): MatrixMarkdownContent? {
     val content = readComposerEntities() ?: readMessage(parser) ?: return null
-    return parser.resolvePasted(content, allowRoomMention)
+    return parser.resolvePasted(content, allowRoomMention, resolveEntity)
 }
 
 private fun ClipEntry.readMessage(parser: MatrixMarkdownParser): MatrixMarkdownContent? {
@@ -87,6 +92,7 @@ internal expect fun Modifier.composerPaste(
     state: MatrixMarkdownTextFieldState,
     parser: MatrixMarkdownParser,
     allowRoomMention: Boolean,
+    resolveEntity: (PastedEntity) -> PastedEntity?,
 ): Modifier
 
 /** The clipboard for the text field of [state], which adds the entities to what the field copies or cuts. */

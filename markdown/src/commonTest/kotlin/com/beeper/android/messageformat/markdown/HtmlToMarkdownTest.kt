@@ -1,6 +1,5 @@
 package com.beeper.android.messageformat.markdown
 
-import androidx.compose.ui.text.AnnotatedString
 import com.beeper.android.messageformat.InlineImageInfo
 import com.beeper.android.messageformat.MatrixBodyPreFormatStyle
 import kotlin.test.Test
@@ -229,29 +228,32 @@ class HtmlToMarkdownTest {
     }
 
     @Test
-    fun pastedUserMentionsAreLookedUpThroughTheStyle() {
-        val style = MatrixBodyPreFormatStyle(
-            formatUserMention = { userId, content -> if (userId == "@alice:example.org") AnnotatedString("@Alice Liddell") else content },
-            isMentionableUser = { it != "@mallory:example.org" },
-            userMentionContentText = { if (it == "@alice:example.org") "Alice" else null },
-        )
+    fun pastedEntitiesAreWhatTheResolverMakesOfThem() {
         val content = MatrixMarkdownContent(
             "@Al, @Mal and @Bob",
             listOf(
-                MatrixInlineEntity.UserMention(0, 3, "@alice:example.org", contentText = "@Forged"),
+                MatrixInlineEntity.UserMention(0, 3, "@alice:example.org"),
                 MatrixInlineEntity.UserMention(5, 9, "@mallory:example.org"),
-                MatrixInlineEntity.UserMention(14, 18, "@bob:example.org", contentText = "@Forged"),
+                MatrixInlineEntity.UserMention(14, 18, "@bob:example.org", contentText = "Bob"),
             ),
         )
+        val resolved = parser.resolvePasted(content, allowRoomMention = false) { pasted ->
+            val mention = pasted.entity as MatrixInlineEntity.UserMention
+            when (mention.userId) {
+                "@alice:example.org" -> PastedEntity(mention.copy(contentText = "Alice"), "@Alice Liddell")
+                "@mallory:example.org" -> null
+                else -> pasted
+            }
+        }
         assertEquals(
             MatrixMarkdownContent(
                 "@Alice Liddell, @Mal and @Bob",
                 listOf(
                     MatrixInlineEntity.UserMention(0, 14, "@alice:example.org", contentText = "Alice"),
-                    MatrixInlineEntity.UserMention(25, 29, "@bob:example.org"),
+                    MatrixInlineEntity.UserMention(25, 29, "@bob:example.org", contentText = "Bob"),
                 ),
             ),
-            MatrixMarkdownParser(MarkdownFeature.ALL, style).resolvePasted(content, allowRoomMention = false),
+            resolved,
         )
     }
 
