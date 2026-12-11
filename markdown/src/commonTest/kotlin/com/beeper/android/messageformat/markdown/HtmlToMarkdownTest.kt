@@ -209,7 +209,20 @@ class HtmlToMarkdownTest {
         assertEquals(
             MatrixMarkdownContent("*a*\n\n@All @All", listOf(MatrixInlineEntity.RoomMention(5, 9), MatrixInlineEntity.RoomMention(10, 14))),
             MatrixMarkdownParser(MarkdownFeature.ALL, MatrixBodyPreFormatStyle(formatRoomMention = { "@All" }))
-                .fromPlainText("*a*\n\n@room @room", allowRoomMention = true),
+                .fromPlainText("*a*\n\n@All @All", allowRoomMention = true),
+        )
+        assertEquals(MatrixMarkdownContent("@everyone"), parser.fromPlainText("@everyone", allowRoomMention = true))
+    }
+
+    @Test
+    fun onlyRoomMentionsShownAsStyledAreKept() {
+        val content = MatrixMarkdownContent(
+            "@room @everyone",
+            listOf(MatrixInlineEntity.RoomMention(0, 5), MatrixInlineEntity.RoomMention(6, 15)),
+        )
+        assertEquals(
+            MatrixMarkdownContent("@room @everyone", listOf(MatrixInlineEntity.RoomMention(0, 5))),
+            parser.keepRoomMentionsShownAsStyled(content),
         )
     }
 

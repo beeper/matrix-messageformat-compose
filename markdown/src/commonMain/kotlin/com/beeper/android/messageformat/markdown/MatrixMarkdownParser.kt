@@ -2,7 +2,6 @@ package com.beeper.android.messageformat.markdown
 
 import androidx.compose.ui.text.buildAnnotatedString
 import com.beeper.android.messageformat.InlineImageInfo
-import com.beeper.android.messageformat.MENTION_ROOM
 import com.beeper.android.messageformat.MatrixBodyAnnotations
 import com.beeper.android.messageformat.MatrixBodyParseResult
 import com.beeper.android.messageformat.MatrixBodyPreFormatStyle
@@ -65,23 +64,25 @@ class MatrixMarkdownParser(
         HtmlToMarkdown(flavour, preFormatStyle, allowRoomMention).convert(html)
 
     /**
-     * Converts the plain [text] of a message without HTML into composer content: the text as it is, but with each
-     * `@room` as a room mention entity if [allowRoomMention], shown as [fromHtml] shows it.
+     * Converts the plain [text] of a message without HTML into composer content: the text as it is. If
+     * [allowRoomMention], each occurrence of the text that [fromHtml] shows for a room mention becomes a room mention.
      */
     fun fromPlainText(text: String, allowRoomMention: Boolean = false): MatrixMarkdownContent {
-        if (!allowRoomMention) return MatrixMarkdownContent(text)
         val mention = preFormatStyle.formatRoomMention()
-        val entities = mutableListOf<MatrixInlineEntity>()
-        val converted = buildString {
-            text.split(MENTION_ROOM).forEachIndexed { index, part ->
-                if (index > 0) {
-                    entities += MatrixInlineEntity.RoomMention(length, length + mention.length)
-                    append(mention)
-                }
-                append(part)
-            }
+        if (!allowRoomMention || mention.isEmpty()) return MatrixMarkdownContent(text)
+        val entities = Regex.escape(mention).toRegex().findAll(text)
+            .map { MatrixInlineEntity.RoomMention(it.range.first, it.range.last + 1) }
+            .toList()
+        return MatrixMarkdownContent(text, entities)
+    }
+
+    /** [content] without the room mentions that don't show as [fromHtml] shows them. */
+    fun keepRoomMentionsShownAsStyled(content: MatrixMarkdownContent): MatrixMarkdownContent {
+        val mention = preFormatStyle.formatRoomMention()
+        val kept = content.entities.filter {
+            it !is MatrixInlineEntity.RoomMention || content.text.substring(it.start, it.end) == mention
         }
-        return MatrixMarkdownContent(converted, entities)
+        return if (kept.size == content.entities.size) content else MatrixMarkdownContent(content.text, kept)
     }
 
     fun toDraft(markdown: String, entities: List<MatrixInlineEntity> = emptyList()): MatrixFormattedMessageDraft =

@@ -63,6 +63,13 @@ class ComposerClipboardTest {
     }
 
     @Test
+    fun roomMentionsShownDifferentlyArePastedAsText() {
+        val composerClip = composerClipEntry(MatrixMarkdownContent("hi @everyone", listOf(MatrixInlineEntity.RoomMention(3, 12))))
+        assertEquals(MatrixMarkdownContent("hi @everyone"), composerClip.readComposerContent(parser))
+        assertEquals(MatrixMarkdownContent("hi @everyone"), messageClipEntry("hi @everyone", html = null, roomMention = true).readComposerContent(parser))
+    }
+
+    @Test
     fun otherAppsHtmlIsLeftToThePlainPaste() {
         assertEquals(null, clipEntry("hi", html = "<b>hi</b>", extras = emptyMap()).readComposerContent(parser))
     }

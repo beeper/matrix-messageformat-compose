@@ -41,11 +41,12 @@ fun messageClipEntry(body: String, html: String?, roomMention: Boolean = false):
 /**
  * What a composer pastes for this clip as markdown in what [parser] supports: a composer clip with its entities, or
  * a message clip from [messageClipEntry]. Null for any other clip, which is pasted as plain text.
- * Room mentions are kept only if [allowRoomMention], such as when the user may mention the room.
+ * Room mentions are kept only if [allowRoomMention], such as when the user may mention the room, and only where they
+ * show as [parser] shows them, since the clip text is pasted as it is.
  */
 fun ClipEntry.readComposerContent(parser: MatrixMarkdownParser, allowRoomMention: Boolean = true): MatrixMarkdownContent? {
     readComposerEntities()?.let { content ->
-        return if (allowRoomMention) content
+        return if (allowRoomMention) parser.keepRoomMentionsShownAsStyled(content)
         else MatrixMarkdownContent(content.text, content.entities.filter { it !is MatrixInlineEntity.RoomMention })
     }
     // Other apps' HTML can rely on CSS, such as code that keeps its indentation only through white-space
