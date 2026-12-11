@@ -189,7 +189,7 @@ fun MatrixMarkdownTextField(
                 }
                 // The key up of a key held while focus is lost goes elsewhere
                 .onFocusChanged { if (!it.hasFocus) state.navigatingByKey = false }
-                .then(if (allowFormattedPaste) Modifier.composerPaste(state, parser, allowPasteRoomMentions) else Modifier),
+                .then(if (allowFormattedPaste && enabled && !readOnly) Modifier.composerPaste(state, parser, allowPasteRoomMentions) else Modifier),
             enabled = enabled,
             readOnly = readOnly,
             inputTransformation = remember(state, inputTransformation) { state.inputTransformationAfter(inputTransformation) },
