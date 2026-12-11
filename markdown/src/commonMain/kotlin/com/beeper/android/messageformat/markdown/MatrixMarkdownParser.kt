@@ -100,8 +100,14 @@ class MatrixMarkdownParser(
                 is MatrixInlineEntity.InlineImage -> preFormatStyle.isValidInlineImageUri(entity.image.uri)
             }
             val resolved = PastedEntity(entity, visible).takeIf { valid }?.let(resolveEntity)
-            if (resolved == null) result.appendText(visible)
-            else result.appendEntity(resolved.text) { start, end -> resolved.entity.moved(start, end) }
+            if (resolved == null) {
+                // A backslash before the entity was literal, but would escape the text that replaces it
+                val backslashes = result.text.takeLastWhile { it == '\\' }.length
+                if (flavour.features.isNotEmpty() && backslashes % 2 == 1) result.appendSyntax("\\")
+                result.appendText(visible)
+            } else {
+                result.appendEntity(resolved.text) { start, end -> resolved.entity.moved(start, end) }
+            }
         }
         result.appendSyntax(content.text.substring(copied))
         return result.escaped(MarkdownEscaper(flavour.features, bareLinkRanges = flavour::bareLinkRanges)).toContent()

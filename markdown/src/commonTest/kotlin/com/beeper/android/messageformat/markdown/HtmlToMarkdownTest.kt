@@ -277,6 +277,21 @@ class HtmlToMarkdownTest {
     }
 
     @Test
+    fun backslashesBeforeEntitiesPastedAsTextStayLiteral() {
+        val content = MatrixMarkdownContent(
+            "\\@Al \\_x_ \\\\@Bo",
+            listOf(
+                MatrixInlineEntity.UserMention(1, 4, "@al:example.org"),
+                MatrixInlineEntity.UserMention(6, 9, "@x:example.org"),
+                MatrixInlineEntity.UserMention(12, 15, "@bo:example.org"),
+            ),
+        )
+        val pasted = parser.resolvePasted(content, allowRoomMention = false) { null }
+        assertEquals(MatrixMarkdownContent("\\\\@Al \\\\\\_x\\_ \\\\@Bo"), pasted)
+        assertEquals("\\@Al \\_x_ \\@Bo", parser.toHtml(pasted))
+    }
+
+    @Test
     fun pastedImagesTheStyleRejectsBecomeText() {
         val style = MatrixBodyPreFormatStyle(isValidInlineImageUri = { it == "mxc://a/ok" })
         val image = { start: Int, end: Int, uri: String -> MatrixInlineEntity.InlineImage.customEmote(start, end, "e", uri) }
