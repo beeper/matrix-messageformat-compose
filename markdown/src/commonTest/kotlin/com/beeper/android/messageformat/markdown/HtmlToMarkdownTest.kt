@@ -204,6 +204,29 @@ class HtmlToMarkdownTest {
     }
 
     @Test
+    fun plainTextKeepsItsTextAndGetsRoomMentionsIfAllowed() {
+        assertEquals(MatrixMarkdownContent("*a*\n\n@room"), parser.fromPlainText("*a*\n\n@room"))
+        assertEquals(
+            MatrixMarkdownContent("*a*\n\n@All @All", listOf(MatrixInlineEntity.RoomMention(5, 9), MatrixInlineEntity.RoomMention(10, 14))),
+            MatrixMarkdownParser(MarkdownFeature.ALL, MatrixBodyPreFormatStyle(formatRoomMention = { "@All" }))
+                .fromPlainText("*a*\n\n@All @All", allowRoomMention = true),
+        )
+        assertEquals(MatrixMarkdownContent("@everyone"), parser.fromPlainText("@everyone", allowRoomMention = true))
+    }
+
+    @Test
+    fun roomMentionsShownDifferentlyAreDropped() {
+        val content = MatrixMarkdownContent(
+            "@room @everyone",
+            listOf(MatrixInlineEntity.RoomMention(0, 5), MatrixInlineEntity.RoomMention(6, 15)),
+        )
+        assertEquals(
+            MatrixMarkdownContent("@room @everyone", listOf(MatrixInlineEntity.RoomMention(0, 5))),
+            parser.dropMismatchedRoomMentions(content),
+        )
+    }
+
+    @Test
     fun roomMentionsBecomeEntitiesOnlyIfAllowed() {
         val html = "hi @room, <strong>@room</strong> <code>@room</code>"
         assertEquals(MatrixMarkdownContent("hi @room, **@room** `@room`", emptyList()), parser.fromHtml(html))

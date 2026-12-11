@@ -63,6 +63,27 @@ class MatrixMarkdownParser(
     fun fromHtml(html: String, allowRoomMention: Boolean = false): MatrixMarkdownContent =
         HtmlToMarkdown(flavour, preFormatStyle, allowRoomMention).convert(html)
 
+    /**
+     * Converts the plain [text] of a message without HTML into composer content: the text as it is. If
+     * [allowRoomMention], each occurrence of the text that [fromHtml] shows for a room mention becomes a room mention.
+     */
+    fun fromPlainText(text: String, allowRoomMention: Boolean = false): MatrixMarkdownContent {
+        if (!allowRoomMention) return MatrixMarkdownContent(text)
+        val entities = Regex.escape(preFormatStyle.formatRoomMention()).toRegex().findAll(text)
+            .map { MatrixInlineEntity.RoomMention(it.range.first, it.range.last + 1) }
+            .toList()
+        return MatrixMarkdownContent(text, entities)
+    }
+
+    /** [content] without the room mentions whose text differs from what [fromHtml] shows for a room mention. */
+    fun dropMismatchedRoomMentions(content: MatrixMarkdownContent): MatrixMarkdownContent {
+        val mention = preFormatStyle.formatRoomMention()
+        val kept = content.entities.filter {
+            it !is MatrixInlineEntity.RoomMention || content.text.substring(it.start, it.end) == mention
+        }
+        return if (kept.size == content.entities.size) content else MatrixMarkdownContent(content.text, kept)
+    }
+
     fun toDraft(markdown: String, entities: List<MatrixInlineEntity> = emptyList()): MatrixFormattedMessageDraft =
         toDraft(MatrixMarkdownContent(markdown, entities))
 

@@ -14,6 +14,8 @@ class MatrixMarkdownTextFieldStateTest {
 
     private fun alice(start: Int, end: Int) = MatrixInlineEntity.UserMention(start, end, "@alice:example.org")
 
+    private fun bob(start: Int, end: Int) = MatrixInlineEntity.UserMention(start, end, "@bob:example.org")
+
     private fun state(text: String = "hi @Alice there", vararg entities: MatrixInlineEntity = arrayOf(alice(3, 9))) =
         MatrixMarkdownTextFieldState(text, entities.toList())
 
@@ -241,6 +243,35 @@ class MatrixMarkdownTextFieldStateTest {
         state.insertEntity(TextRange(4, 7), "@Alice", textAfter = " ") { start, end -> alice(start, end) }
         state.assertState("hey @Alice ", alice(4, 10))
         assertEquals(TextRange(11), state.textFieldState.selection)
+    }
+
+    @Test
+    fun selectedContentHasTheEntitiesInTheSelection() {
+        val state = state()
+        state.edit { selection = TextRange(0, 9) }
+        assertEquals(MatrixMarkdownContent("hi @Alice", listOf(alice(3, 9))), state.selectedContent())
+        state.edit { selection = TextRange(10, 15) }
+        assertEquals(MatrixMarkdownContent("there"), state.selectedContent())
+        state.edit { selection = TextRange(5) }
+        assertEquals(null, state.selectedContent())
+    }
+
+    @Test
+    fun insertContentShiftsLaterEntities() {
+        val state = state()
+        state.edit { selection = TextRange(0) }
+        state.insertContent(MatrixMarkdownContent("@Bob ", listOf(bob(0, 4))))
+        state.assertState("@Bob hi @Alice there", bob(0, 4), alice(8, 14))
+        assertEquals(TextRange(5), state.textFieldState.selection)
+    }
+
+    @Test
+    fun insertContentOverPartOfAnEntityDropsTheRestOfIt() {
+        val state = state()
+        state.edit { selection = TextRange(6, 15) }
+        state.insertContent(MatrixMarkdownContent("@Bob", listOf(bob(0, 4))))
+        state.assertState("hi @Bob", bob(3, 7))
+        assertEquals(TextRange(7), state.textFieldState.selection)
     }
 
     @Test
