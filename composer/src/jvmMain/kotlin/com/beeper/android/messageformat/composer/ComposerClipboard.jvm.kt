@@ -58,5 +58,9 @@ internal actual fun transformingClipboard(base: Clipboard, transform: (ClipEntry
 
 // Compose Desktop fails a paste into a field with a content receiver, as it has no ClipEntry.clipMetadata.
 // Apps paste readComposerContent from their own paste handling instead.
-internal actual fun Modifier.composerPaste(state: MatrixMarkdownTextFieldState, parser: MatrixMarkdownParser): Modifier =
+internal actual fun Modifier.composerPaste(
+    state: MatrixMarkdownTextFieldState,
+    parser: MatrixMarkdownParser,
+    allowRoomMention: Boolean,
+): Modifier =
     this

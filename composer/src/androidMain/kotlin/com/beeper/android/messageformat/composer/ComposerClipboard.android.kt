@@ -42,10 +42,14 @@ internal actual fun transformingClipboard(base: Clipboard, transform: (ClipEntry
         }
     }
 
-internal actual fun Modifier.composerPaste(state: MatrixMarkdownTextFieldState, parser: MatrixMarkdownParser): Modifier =
+internal actual fun Modifier.composerPaste(
+    state: MatrixMarkdownTextFieldState,
+    parser: MatrixMarkdownParser,
+    allowRoomMention: Boolean,
+): Modifier =
     contentReceiver { content ->
         val pasted = content.takeIf { it.source == TransferableContent.Source.Clipboard }
-            ?.clipEntry?.readComposerContent(parser)
+            ?.clipEntry?.readComposerContent(parser, allowRoomMention)
             ?: return@contentReceiver content
         state.insertContent(pasted)
         null

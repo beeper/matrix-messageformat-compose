@@ -77,7 +77,8 @@ import kotlin.math.roundToInt
  * still places the cursor.
  * [inputTransformation] transforms the user's input before the field keeps its entities in step with it.
  * Copying and cutting keep the entities in the clip. With [formattedPaste], pasting such a clip brings them back,
- * and pasting a message copied with [messageClipEntry] inserts it as markdown. On Android this adds a content
+ * and pasting a message copied with [messageClipEntry] inserts it as markdown. Pasted room mentions stay only with
+ * [pasteRoomMentions]. On Android this adds a content
  * receiver, so keyboards may offer the field rich content such as GIFs, which only the app's own receiver can take.
  * On desktop, where the field's paste can't do this, paste [readComposerContent] from the app's own paste handling.
  */
@@ -105,6 +106,7 @@ fun MatrixMarkdownTextField(
     placeholder: @Composable (() -> Unit)? = null,
     decorator: TextFieldDecorator? = null,
     formattedPaste: Boolean = false,
+    pasteRoomMentions: Boolean = true,
 ) {
     val parser = remember(features, preFormatStyle) { MatrixMarkdownParser(features, preFormatStyle) }
     val density = LocalDensity.current
@@ -185,7 +187,7 @@ fun MatrixMarkdownTextField(
                 }
                 // The key up of a key held while focus is lost goes elsewhere
                 .onFocusChanged { if (!it.hasFocus) state.navigatingByKey = false }
-                .then(if (formattedPaste) Modifier.composerPaste(state, parser) else Modifier),
+                .then(if (formattedPaste) Modifier.composerPaste(state, parser, pasteRoomMentions) else Modifier),
             enabled = enabled,
             readOnly = readOnly,
             inputTransformation = remember(state, inputTransformation) { state.inputTransformationAfter(inputTransformation) },

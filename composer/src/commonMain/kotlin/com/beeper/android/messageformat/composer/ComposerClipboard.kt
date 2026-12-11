@@ -39,9 +39,12 @@ fun composerClipEntry(content: MatrixMarkdownContent): ClipEntry {
  */
 fun messageClipEntry(body: String, html: String?, roomMention: Boolean = false, text: String = body): ClipEntry {
     val usableHtml = html?.takeIf { it.length <= MAX_CLIP_DATA_LENGTH }
+    val storedBody = body.takeIf { usableHtml == null && text != body && it.length <= MAX_CLIP_DATA_LENGTH }
+    // Without HTML or the body, a composer could only paste the text that other apps get
+    if (usableHtml == null && text != body && storedBody == null) return clipEntry(text, html = null, extras = emptyMap())
     val extras = buildMap {
         put(ROOM_MENTION_KEY, roomMention.toString())
-        if (usableHtml == null && text != body && body.length <= MAX_CLIP_DATA_LENGTH) put(BODY_KEY, body)
+        if (storedBody != null) put(BODY_KEY, storedBody)
     }
     return clipEntry(text, usableHtml, extras)
 }
@@ -49,11 +52,15 @@ fun messageClipEntry(body: String, html: String?, roomMention: Boolean = false, 
 /**
  * What a composer pastes for this clip as markdown in what [parser] supports: a composer clip with its entities, or
  * a message clip from [messageClipEntry]. Null for any other clip, which is pasted as plain text.
+ * Room mentions are kept only if [allowRoomMention], such as when the user may mention the room.
  */
-fun ClipEntry.readComposerContent(parser: MatrixMarkdownParser): MatrixMarkdownContent? {
-    readComposerEntities()?.let { return it }
+fun ClipEntry.readComposerContent(parser: MatrixMarkdownParser, allowRoomMention: Boolean = true): MatrixMarkdownContent? {
+    readComposerEntities()?.let { content ->
+        return if (allowRoomMention) content
+        else MatrixMarkdownContent(content.text, content.entities.filter { it !is MatrixInlineEntity.RoomMention })
+    }
     // Other apps' HTML can rely on CSS, such as code that keeps its indentation only through white-space
-    val roomMention = readExtra(ROOM_MENTION_KEY)?.toBooleanStrictOrNull() ?: return null
+    val roomMention = (readExtra(ROOM_MENTION_KEY)?.toBooleanStrictOrNull() ?: return null) && allowRoomMention
     val html = readHtml()?.takeIf { it.isNotBlank() }
     return runCatching {
         if (html != null) {
@@ -84,7 +91,11 @@ internal expect fun ClipEntry.readExtra(key: String): String?
 internal expect fun transformingClipboard(base: Clipboard, transform: (ClipEntry?) -> ClipEntry?): Clipboard
 
 /** Pastes [readComposerContent] of a clip into [state], where the platform's paste allows it. */
-internal expect fun Modifier.composerPaste(state: MatrixMarkdownTextFieldState, parser: MatrixMarkdownParser): Modifier
+internal expect fun Modifier.composerPaste(
+    state: MatrixMarkdownTextFieldState,
+    parser: MatrixMarkdownParser,
+    allowRoomMention: Boolean,
+): Modifier
 
 /** The clipboard for the text field of [state], which adds the entities to what the field copies or cuts. */
 @Composable
