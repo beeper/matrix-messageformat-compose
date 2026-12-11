@@ -68,9 +68,8 @@ class MatrixMarkdownParser(
      * [allowRoomMention], each occurrence of the text that [fromHtml] shows for a room mention becomes a room mention.
      */
     fun fromPlainText(text: String, allowRoomMention: Boolean = false): MatrixMarkdownContent {
-        val mention = preFormatStyle.formatRoomMention()
-        if (!allowRoomMention || mention.isEmpty()) return MatrixMarkdownContent(text)
-        val entities = Regex.escape(mention).toRegex().findAll(text)
+        if (!allowRoomMention) return MatrixMarkdownContent(text)
+        val entities = Regex.escape(preFormatStyle.formatRoomMention()).toRegex().findAll(text)
             .map { MatrixInlineEntity.RoomMention(it.range.first, it.range.last + 1) }
             .toList()
         return MatrixMarkdownContent(text, entities)
