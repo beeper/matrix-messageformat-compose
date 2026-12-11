@@ -79,8 +79,10 @@ import kotlin.math.roundToInt
  * Copying and cutting keep the entities in the clip. With [allowFormattedPaste], pasting such a clip brings them
  * back, and pasting a message copied with [messageClipEntry] inserts it as markdown. On Android, [allowFormattedPaste]
  * adds a content receiver, so keyboards may offer the field rich content such as GIFs, which only the app's own
- * receiver can take. On desktop, where the field's paste can't do this, paste [readComposerContent] from the app's
- * own paste handling. Pasted room mentions stay only with [allowPasteRoomMentions].
+ * receiver can take. On desktop, [allowFormattedPaste] replaces the context menu's Paste item with one keyed
+ * [MatrixMarkdownTextFieldDefaults.FormattedPasteKey], which needs ComposeFoundationFlags.isNewContextMenuEnabled.
+ * Desktop apps paste [readComposerContent] from their own key handling. Pasted room mentions stay only with
+ * [allowPasteRoomMentions].
  */
 @Composable
 fun MatrixMarkdownTextField(
@@ -297,4 +299,9 @@ private fun TextLayoutResult.placeholderBox(transformedOffset: Int, heightPx: Fl
     val line = getLineForOffset(transformedOffset)
     val lineCenter = (getLineTop(line) + getLineBottom(line)) / 2
     return Rect(glyph.left, lineCenter - heightPx / 2, glyph.right, lineCenter + heightPx / 2)
+}
+
+object MatrixMarkdownTextFieldDefaults {
+    /** The key of the Paste item that replaces the one keyed TextContextMenuKeys.PasteKey on desktop. */
+    val FormattedPasteKey = Any()
 }

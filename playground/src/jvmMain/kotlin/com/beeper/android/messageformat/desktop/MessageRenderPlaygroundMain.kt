@@ -1,5 +1,9 @@
+@file:OptIn(ExperimentalFoundationApi::class, ExperimentalComposeUiApi::class)
+
 package com.beeper.android.messageformat.desktop
 
+import androidx.compose.foundation.ComposeFoundationFlags
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -35,12 +39,22 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.isMetaPressed
+import androidx.compose.ui.input.key.isShiftPressed
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.platform.ClipEntry
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.TextLayoutResult
@@ -51,6 +65,7 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Window
 import androidx.compose.ui.window.application
+import java.awt.Toolkit
 import com.beeper.android.messageformat.FooterOverlayLayout
 import com.beeper.android.messageformat.MatrixBodyDrawStyle
 import com.beeper.android.messageformat.MatrixBodyParseResult
@@ -60,12 +75,18 @@ import com.beeper.android.messageformat.MatrixStyledFormattedText
 import com.beeper.android.messageformat.StrippedFormattingRenderer
 import com.beeper.android.messageformat.composer.MatrixMarkdownTextField
 import com.beeper.android.messageformat.composer.MatrixMarkdownTextFieldState
+import com.beeper.android.messageformat.composer.readComposerContent
 import com.beeper.android.messageformat.markdown.MarkdownFeature
 import com.beeper.android.messageformat.markdown.MatrixInlineEntity
 import com.beeper.android.messageformat.markdown.MatrixMarkdownParser
 import com.beeper.android.messageformat.toInlineContent
 
-fun main() = application {
+fun main() {
+    ComposeFoundationFlags.isNewContextMenuEnabled = true
+    playground()
+}
+
+private fun playground() = application {
     Window(onCloseRequest = ::exitApplication, title = "Message Render Playground") {
         MaterialTheme {
             Surface {
@@ -382,7 +403,18 @@ fun TextRenderScreen() {
                         textStyle = MaterialTheme.typography.bodyLarge.copy(color = MaterialTheme.colorScheme.onSurface),
                         modifier = Modifier.fillMaxSize().weight(1f)
                             .border(1.dp, MaterialTheme.colorScheme.outline)
-                            .padding(8.dp),
+                            .padding(8.dp)
+                            .onPreviewKeyEvent { event ->
+                                val paste = event.type == KeyEventType.KeyDown && event.key == Key.V &&
+                                    (event.isCtrlPressed || event.isMetaPressed) && !event.isShiftPressed
+                                val content = if (paste) {
+                                    Toolkit.getDefaultToolkit().systemClipboard.getContents(null)
+                                        ?.let { ClipEntry(it).readComposerContent(markdownParser, allowRoomMention) }
+                                } else null
+                                content?.let(composerState::insertContent) != null
+                            },
+                        allowFormattedPaste = true,
+                        allowPasteRoomMentions = allowRoomMention,
                     )
                     Text(
                         "Generated HTML:",
