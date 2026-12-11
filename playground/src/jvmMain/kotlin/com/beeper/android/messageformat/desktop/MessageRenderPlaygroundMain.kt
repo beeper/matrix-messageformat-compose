@@ -85,6 +85,7 @@ import com.beeper.android.messageformat.composer.readComposerContent
 import com.beeper.android.messageformat.markdown.MarkdownFeature
 import com.beeper.android.messageformat.markdown.MatrixInlineEntity
 import com.beeper.android.messageformat.markdown.MatrixMarkdownParser
+import com.beeper.android.messageformat.markdown.PastedEntity
 import com.beeper.android.messageformat.toInlineContent
 
 fun main() {
@@ -419,6 +420,7 @@ fun TextRenderScreen() {
                             .formattedPasteMenuItem(composerState, markdownParser, allowRoomMention),
                         allowFormattedPaste = true,
                         allowPasteRoomMentions = allowRoomMention,
+                        resolvePastedEntity = ::markCopiedMention,
                     )
                     Text(
                         "Generated HTML:",
@@ -509,7 +511,11 @@ private val FormattedPasteKey = Any()
 
 private fun readComposerClip(parser: MatrixMarkdownParser, allowRoomMention: Boolean) =
     runCatching { Toolkit.getDefaultToolkit().systemClipboard.getContents(null) }.getOrNull()
-        ?.let { ClipEntry(it).readComposerContent(parser, allowRoomMention) }
+        ?.let { ClipEntry(it).readComposerContent(parser, allowRoomMention, ::markCopiedMention) }
+
+/** Shows which mentions went through the paste resolver. */
+private fun markCopiedMention(pasted: PastedEntity) =
+    if (pasted.entity is MatrixInlineEntity.UserMention) pasted.copy(text = "Copied " + pasted.text) else pasted
 
 /**
  * Replaces the context menu's Paste item while the clipboard holds formatted content. The default items keep a
