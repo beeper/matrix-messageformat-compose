@@ -79,8 +79,9 @@ import kotlin.math.roundToInt
  * Copying and cutting keep the entities in the clip. With [allowFormattedPaste], pasting such a clip brings them
  * back, and pasting a message copied with [messageClipEntry] inserts it as markdown. On Android, [allowFormattedPaste]
  * adds a content receiver, so keyboards may offer the field rich content such as GIFs, which only the app's own
- * receiver can take. On desktop, [allowFormattedPaste] replaces the context menu's Paste item with one keyed
- * [MatrixMarkdownTextFieldDefaults.FormattedPasteKey], which needs ComposeFoundationFlags.isNewContextMenuEnabled.
+ * receiver can take. On desktop, [allowFormattedPaste] replaces the context menu's Paste item for such clips
+ * with one keyed [MatrixMarkdownTextFieldDefaults.FormattedPasteKey], which needs
+ * ComposeFoundationFlags.isNewContextMenuEnabled.
  * Desktop apps paste [readComposerContent] from their own key handling. Pasted room mentions stay only with
  * [allowPasteRoomMentions].
  */
@@ -189,7 +190,13 @@ fun MatrixMarkdownTextField(
                 }
                 // The key up of a key held while focus is lost goes elsewhere
                 .onFocusChanged { if (!it.hasFocus) state.navigatingByKey = false }
-                .then(if (allowFormattedPaste && enabled && !readOnly) Modifier.composerPaste(state, parser, allowPasteRoomMentions) else Modifier),
+                .then(
+                    if (allowFormattedPaste && enabled && !readOnly) {
+                        Modifier.composerPaste(state, parser, allowPasteRoomMentions)
+                    } else {
+                        Modifier
+                    }
+                ),
             enabled = enabled,
             readOnly = readOnly,
             inputTransformation = remember(state, inputTransformation) { state.inputTransformationAfter(inputTransformation) },
@@ -302,6 +309,6 @@ private fun TextLayoutResult.placeholderBox(transformedOffset: Int, heightPx: Fl
 }
 
 object MatrixMarkdownTextFieldDefaults {
-    /** The key of the Paste item that replaces the one keyed TextContextMenuKeys.PasteKey on desktop. */
+    /** The key of the desktop Paste item that replaces the one keyed TextContextMenuKeys.PasteKey for formatted clips. */
     val FormattedPasteKey = Any()
 }

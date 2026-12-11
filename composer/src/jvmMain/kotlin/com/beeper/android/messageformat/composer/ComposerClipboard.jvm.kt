@@ -7,8 +7,10 @@ import androidx.compose.foundation.text.contextmenu.data.TextContextMenuKeys
 import androidx.compose.foundation.text.contextmenu.modifier.appendTextContextMenuComponents
 import androidx.compose.foundation.text.contextmenu.modifier.filterTextContextMenuComponents
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.node.Ref
 import androidx.compose.ui.platform.ClipEntry
 import androidx.compose.ui.platform.Clipboard
 import androidx.compose.ui.platform.LocalLocalization
@@ -64,7 +66,7 @@ internal actual fun transformingClipboard(base: Clipboard, transform: (ClipEntry
     }
 
 // Compose Desktop fails a paste into a field with a content receiver, as it has no ClipEntry.clipMetadata,
-// so the context menu's Paste item is replaced instead
+// so the context menu's Paste item is replaced instead, for clips that paste as composer content
 @Composable
 internal actual fun Modifier.composerPaste(
     state: MatrixMarkdownTextFieldState,
@@ -72,15 +74,17 @@ internal actual fun Modifier.composerPaste(
     allowRoomMention: Boolean,
 ): Modifier {
     val label = LocalLocalization.current.paste
-    return filterTextContextMenuComponents { it.key != TextContextMenuKeys.PasteKey }
-        .appendTextContextMenuComponents {
-            val clip = Toolkit.getDefaultToolkit().systemClipboard.getContents(null)?.let(::ClipEntry)
-            item(MatrixMarkdownTextFieldDefaults.FormattedPasteKey, label, enabled = clip?.readText() != null) {
-                if (clip != null) {
-                    val content = clip.readComposerContent(parser, allowRoomMention)
-                    if (content != null) state.insertContent(content) else clip.readText()?.let(state::insertText)
-                }
+    // Builders run before filters each time the menu opens, so this is current when the filter reads it
+    val replacesPaste = remember { Ref<Boolean>() }
+    fun readContent() = runCatching { Toolkit.getDefaultToolkit().systemClipboard.getContents(null) }.getOrNull()
+        ?.let { ClipEntry(it).readComposerContent(parser, allowRoomMention) }
+    return appendTextContextMenuComponents {
+        replacesPaste.value = readContent() != null
+        if (replacesPaste.value == true) {
+            item(MatrixMarkdownTextFieldDefaults.FormattedPasteKey, label) {
+                readContent()?.let(state::insertContent)
                 close()
             }
         }
+    }.filterTextContextMenuComponents { it.key != TextContextMenuKeys.PasteKey || replacesPaste.value != true }
 }
