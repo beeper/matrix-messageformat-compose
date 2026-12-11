@@ -32,7 +32,8 @@ fun composerClipEntry(content: MatrixMarkdownContent): ClipEntry {
 }
 
 /**
- * A clip of a message: its plain [body] and its [html], if it has any, which a composer pastes as markdown.
+ * A clip of a message: its plain [body] as the app shows it, with room mentions as the composer shows them, and its
+ * [html], if it has any, which a composer pastes as markdown.
  * [roomMention] is whether the message mentions the room, so that a composer keeps such a mention.
  */
 fun messageClipEntry(body: String, html: String?, roomMention: Boolean = false): ClipEntry =
