@@ -258,6 +258,25 @@ class HtmlToMarkdownTest {
     }
 
     @Test
+    fun entitiesPastedAsTextStayLiteral() {
+        val content = MatrixMarkdownContent(
+            "*Alice* and @john_doe and *x",
+            listOf(
+                MatrixInlineEntity.UserMention(0, 7, "@alice:example.org"),
+                MatrixInlineEntity.UserMention(12, 21, "@john:example.org"),
+                MatrixInlineEntity.UserMention(27, 28, "@x:example.org"),
+            ),
+        )
+        assertEquals(
+            MatrixMarkdownContent(
+                "\\*Alice\\* and @john_doe and *x",
+                listOf(MatrixInlineEntity.UserMention(29, 30, "@x:example.org")),
+            ),
+            parser.resolvePasted(content, allowRoomMention = false) { it.takeIf { it.text == "x" } },
+        )
+    }
+
+    @Test
     fun pastedImagesTheStyleRejectsBecomeText() {
         val style = MatrixBodyPreFormatStyle(isValidInlineImageUri = { it == "mxc://a/ok" })
         val image = { start: Int, end: Int, uri: String -> MatrixInlineEntity.InlineImage.customEmote(start, end, "e", uri) }

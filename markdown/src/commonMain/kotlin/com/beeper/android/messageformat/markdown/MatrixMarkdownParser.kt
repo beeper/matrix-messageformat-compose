@@ -7,6 +7,8 @@ import com.beeper.android.messageformat.MatrixBodyParseResult
 import com.beeper.android.messageformat.MatrixBodyPreFormatStyle
 import com.beeper.android.messageformat.MatrixToLink
 import com.beeper.android.messageformat.markdown.html.HtmlToMarkdown
+import com.beeper.android.messageformat.markdown.html.Markdown
+import com.beeper.android.messageformat.markdown.html.MarkdownEscaper
 import com.beeper.android.messageformat.markdown.html.MatrixHtmlProviders
 import com.beeper.android.messageformat.markdown.html.MatrixInlineEntityTagRenderer
 import com.beeper.android.messageformat.markdown.html.escapeHtml
@@ -77,35 +79,32 @@ class MatrixMarkdownParser(
 
     /**
      * [content] as pasted into a composer. [resolveEntity] decides what each entity becomes, and an entity it returns
-     * null for pastes as its text. Room mentions that [allowRoomMention] forbids or that don't show as [fromHtml]
-     * shows one, and inline images whose URI this parser's preFormatStyle rejects, paste as their text without
-     * reaching [resolveEntity].
+     * null for pastes as its text, escaped so it doesn't read as markdown. Room mentions that [allowRoomMention] forbids
+     * or that don't show as [fromHtml] shows one, and inline images whose URI this parser's preFormatStyle rejects,
+     * paste as their text without reaching [resolveEntity].
      */
     fun resolvePasted(
         content: MatrixMarkdownContent,
         allowRoomMention: Boolean,
         resolveEntity: (PastedEntity) -> PastedEntity? = { it },
     ): MatrixMarkdownContent {
-        val entities = mutableListOf<MatrixInlineEntity>()
-        val text = buildString {
-            var copied = 0
-            for (entity in content.entities) {
-                append(content.text, copied, entity.start)
-                copied = entity.end
-                val visible = content.text.substring(entity.start, entity.end)
-                val valid = when (entity) {
-                    is MatrixInlineEntity.UserMention -> true
-                    is MatrixInlineEntity.RoomMention -> allowRoomMention && visible == preFormatStyle.formatRoomMention()
-                    is MatrixInlineEntity.InlineImage -> preFormatStyle.isValidInlineImageUri(entity.image.uri)
-                }
-                val resolved = PastedEntity(entity, visible).takeIf { valid }?.let(resolveEntity)
-                val start = length
-                append(resolved?.text ?: visible)
-                resolved?.let { entities += it.entity.moved(start, length) }
+        val result = Markdown()
+        var copied = 0
+        for (entity in content.entities) {
+            result.appendSyntax(content.text.substring(copied, entity.start))
+            copied = entity.end
+            val visible = content.text.substring(entity.start, entity.end)
+            val valid = when (entity) {
+                is MatrixInlineEntity.UserMention -> true
+                is MatrixInlineEntity.RoomMention -> allowRoomMention && visible == preFormatStyle.formatRoomMention()
+                is MatrixInlineEntity.InlineImage -> preFormatStyle.isValidInlineImageUri(entity.image.uri)
             }
-            append(content.text, copied, content.text.length)
+            val resolved = PastedEntity(entity, visible).takeIf { valid }?.let(resolveEntity)
+            if (resolved == null) result.appendText(visible)
+            else result.appendEntity(resolved.text) { start, end -> resolved.entity.moved(start, end) }
         }
-        return MatrixMarkdownContent(text, entities)
+        result.appendSyntax(content.text.substring(copied))
+        return result.escaped(MarkdownEscaper(flavour.features, bareLinkRanges = flavour::bareLinkRanges)).toContent()
     }
 
     fun toDraft(markdown: String, entities: List<MatrixInlineEntity> = emptyList()): MatrixFormattedMessageDraft =
