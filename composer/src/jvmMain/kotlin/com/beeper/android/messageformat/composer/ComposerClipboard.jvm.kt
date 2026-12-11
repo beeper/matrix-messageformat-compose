@@ -79,10 +79,11 @@ internal actual fun Modifier.composerPaste(
     fun readContent() = runCatching { Toolkit.getDefaultToolkit().systemClipboard.getContents(null) }.getOrNull()
         ?.let { ClipEntry(it).readComposerContent(parser, allowRoomMention) }
     return appendTextContextMenuComponents {
-        replacesPaste.value = readContent() != null
-        if (replacesPaste.value == true) {
+        val shown = readContent()
+        replacesPaste.value = shown != null
+        if (shown != null) {
             item(MatrixMarkdownTextFieldDefaults.FormattedPasteKey, label) {
-                readContent()?.let(state::insertContent)
+                state.insertContent(readContent() ?: shown)
                 close()
             }
         }
