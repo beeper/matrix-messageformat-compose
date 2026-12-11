@@ -1,5 +1,6 @@
 package com.beeper.android.messageformat.markdown
 
+import androidx.compose.ui.text.AnnotatedString
 import com.beeper.android.messageformat.InlineImageInfo
 import com.beeper.android.messageformat.MatrixBodyPreFormatStyle
 import kotlin.test.Test
@@ -215,14 +216,53 @@ class HtmlToMarkdownTest {
     }
 
     @Test
-    fun roomMentionsShownDifferentlyAreDropped() {
+    fun pastedRoomMentionsShownDifferentlyBecomeText() {
         val content = MatrixMarkdownContent(
             "@room @everyone",
             listOf(MatrixInlineEntity.RoomMention(0, 5), MatrixInlineEntity.RoomMention(6, 15)),
         )
         assertEquals(
             MatrixMarkdownContent("@room @everyone", listOf(MatrixInlineEntity.RoomMention(0, 5))),
-            parser.dropMismatchedRoomMentions(content),
+            parser.resolvePasted(content, allowRoomMention = true),
+        )
+        assertEquals(MatrixMarkdownContent("@room @everyone"), parser.resolvePasted(content, allowRoomMention = false))
+    }
+
+    @Test
+    fun pastedUserMentionsAreLookedUpThroughTheStyle() {
+        val style = MatrixBodyPreFormatStyle(
+            formatUserMention = { userId, content -> if (userId == "@alice:example.org") AnnotatedString("@Alice Liddell") else content },
+            isMentionableUser = { it != "@mallory:example.org" },
+            userMentionContentText = { if (it == "@alice:example.org") "Alice" else null },
+        )
+        val content = MatrixMarkdownContent(
+            "@Al, @Mal and @Bob",
+            listOf(
+                MatrixInlineEntity.UserMention(0, 3, "@alice:example.org", contentText = "@Forged"),
+                MatrixInlineEntity.UserMention(5, 9, "@mallory:example.org"),
+                MatrixInlineEntity.UserMention(14, 18, "@bob:example.org", contentText = "@Forged"),
+            ),
+        )
+        assertEquals(
+            MatrixMarkdownContent(
+                "@Alice Liddell, @Mal and @Bob",
+                listOf(
+                    MatrixInlineEntity.UserMention(0, 14, "@alice:example.org", contentText = "Alice"),
+                    MatrixInlineEntity.UserMention(25, 29, "@bob:example.org"),
+                ),
+            ),
+            MatrixMarkdownParser(MarkdownFeature.ALL, style).resolvePasted(content, allowRoomMention = false),
+        )
+    }
+
+    @Test
+    fun pastedImagesTheStyleRejectsBecomeText() {
+        val style = MatrixBodyPreFormatStyle(isValidInlineImageUri = { it == "mxc://a/ok" })
+        val image = { start: Int, end: Int, uri: String -> MatrixInlineEntity.InlineImage.customEmote(start, end, "e", uri) }
+        val content = MatrixMarkdownContent(":e: :e:", listOf(image(0, 3, "mxc://a/ok"), image(4, 7, "mxc://b/no")))
+        assertEquals(
+            MatrixMarkdownContent(":e: :e:", listOf(image(0, 3, "mxc://a/ok"))),
+            MatrixMarkdownParser(MarkdownFeature.ALL, style).resolvePasted(content, allowRoomMention = false),
         )
     }
 

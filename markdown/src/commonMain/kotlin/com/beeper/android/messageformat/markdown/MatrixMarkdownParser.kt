@@ -1,5 +1,6 @@
 package com.beeper.android.messageformat.markdown
 
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.buildAnnotatedString
 import com.beeper.android.messageformat.InlineImageInfo
 import com.beeper.android.messageformat.MatrixBodyAnnotations
@@ -75,13 +76,38 @@ class MatrixMarkdownParser(
         return MatrixMarkdownContent(text, entities)
     }
 
-    /** [content] without the room mentions whose text differs from what [fromHtml] shows for a room mention. */
-    fun dropMismatchedRoomMentions(content: MatrixMarkdownContent): MatrixMarkdownContent {
-        val mention = preFormatStyle.formatRoomMention()
-        val kept = content.entities.filter {
-            it !is MatrixInlineEntity.RoomMention || content.text.substring(it.start, it.end) == mention
+    /**
+     * [content] pasted into a composer, with its entities looked up again through this parser's preFormatStyle. A
+     * user mention shows and sends what the style gives for its user. A room mention stays only if [allowRoomMention]
+     * and it shows as [fromHtml] shows one. Entities the style doesn't accept paste as their text.
+     */
+    fun resolvePasted(content: MatrixMarkdownContent, allowRoomMention: Boolean): MatrixMarkdownContent {
+        val entities = mutableListOf<MatrixInlineEntity>()
+        val text = buildString {
+            var copied = 0
+            for (entity in content.entities) {
+                append(content.text, copied, entity.start)
+                copied = entity.end
+                val visible = content.text.substring(entity.start, entity.end)
+                val resolved: MatrixInlineEntity? = when (entity) {
+                    is MatrixInlineEntity.UserMention -> entity.takeIf { preFormatStyle.isMentionableUser(it.userId) }?.let {
+                        val shown = preFormatStyle.formatUserMention(it.userId, AnnotatedString(visible)).text
+                        val start = length
+                        append(shown)
+                        entities += MatrixInlineEntity.UserMention(start, length, it.userId, preFormatStyle.userMentionContentText(it.userId))
+                        continue
+                    }
+                    is MatrixInlineEntity.RoomMention ->
+                        entity.takeIf { allowRoomMention && visible == preFormatStyle.formatRoomMention() }
+                    is MatrixInlineEntity.InlineImage -> entity.takeIf { preFormatStyle.isValidInlineImageUri(it.image.uri) }
+                }
+                val start = length
+                append(visible)
+                resolved?.let { entities += it.moved(start, length) }
+            }
+            append(content.text, copied, content.text.length)
         }
-        return if (kept.size == content.entities.size) content else MatrixMarkdownContent(content.text, kept)
+        return MatrixMarkdownContent(text, entities)
     }
 
     fun toDraft(markdown: String, entities: List<MatrixInlineEntity> = emptyList()): MatrixFormattedMessageDraft =

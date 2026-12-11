@@ -70,9 +70,9 @@ class ComposerClipboardTest {
     }
 
     @Test
-    fun pastedUserMentionsSendWhatTheyShow() {
+    fun pastedUserMentionsAreLookedUpAgain() {
         val clip = composerClipEntry(
-            MatrixMarkdownContent("hi @Alice", listOf(MatrixInlineEntity.UserMention(3, 9, "@alice:example.org", contentText = "@Mallory"))),
+            MatrixMarkdownContent("hi @Alice", listOf(MatrixInlineEntity.UserMention(3, 9, "@alice:example.org", contentText = "@Forged"))),
         )
         assertEquals(
             MatrixMarkdownContent("hi @Alice", listOf(MatrixInlineEntity.UserMention(3, 9, "@alice:example.org"))),
