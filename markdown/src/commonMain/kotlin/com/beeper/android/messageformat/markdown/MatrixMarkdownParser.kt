@@ -76,10 +76,9 @@ class MatrixMarkdownParser(
     }
 
     /**
-     * [content] pasted into a composer, with each entity as [resolveEntity] makes of it. A room mention only gets
-     * there if [allowRoomMention] and it shows as [fromHtml] shows one, and an inline image only if its URI is valid
-     * for this parser's preFormatStyle. Entities that don't get there or that [resolveEntity] returns null for paste
-     * as their text.
+     * [content] as pasted into a composer. [resolveEntity] decides what each entity becomes, and an entity it returns
+     * null for pastes as its text. So does a room mention unless [allowRoomMention] and it shows as [fromHtml] shows
+     * one, and an inline image whose URI this parser's preFormatStyle doesn't accept; neither reaches [resolveEntity].
      */
     fun resolvePasted(
         content: MatrixMarkdownContent,

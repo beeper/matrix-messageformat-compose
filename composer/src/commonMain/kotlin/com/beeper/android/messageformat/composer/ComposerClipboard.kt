@@ -43,8 +43,7 @@ fun messageClipEntry(body: String, html: String?, roomMention: Boolean = false):
 /**
  * What a composer pastes for this clip as markdown in what [parser] supports: a composer clip with its entities, or
  * a message clip from [messageClipEntry]. Null for any other clip, which is pasted as plain text.
- * Any app can write such a clip, so its entities go through [MatrixMarkdownParser.resolvePasted] with
- * [allowRoomMention] and [resolveEntity].
+ * Any app can write such a clip, so its entities go through [MatrixMarkdownParser.resolvePasted].
  */
 fun ClipEntry.readComposerContent(
     parser: MatrixMarkdownParser,
