@@ -57,7 +57,8 @@ fun ClipEntry.readComposerContent(
 private fun ClipEntry.readMessage(parser: MatrixMarkdownParser): MatrixMarkdownContent? {
     // Only clips from messageClipEntry carry this key, so only their HTML is known to be Matrix HTML
     val roomMention = readExtra(ROOM_MENTION_KEY)?.toBooleanStrictOrNull() ?: return null
-    val html = readHtml()?.takeIf { it.isNotBlank() }
+    // Larger HTML than messageClipEntry writes would only slow down the paste, so its plain text is pasted instead
+    val html = readHtml()?.takeIf { it.isNotBlank() && it.length <= MAX_CLIP_DATA_LENGTH }
     return runCatching {
         if (html != null) {
             parser.fromHtml(html, allowRoomMention = roomMention)

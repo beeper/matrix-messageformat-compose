@@ -78,6 +78,13 @@ class ComposerClipboardTest {
     }
 
     @Test
+    fun oversizedMessageHtmlPastesItsPlainText() {
+        val html = "<b>" + "a".repeat(64 * 1024) + "</b>"
+        val clip = clipEntry("hi", html, mapOf("com.beeper.android.messageformat.room_mention.v1" to "false"))
+        assertEquals(MatrixMarkdownContent("hi"), clip.readComposerContent(parser))
+    }
+
+    @Test
     fun otherAppsHtmlIsLeftToThePlainPaste() {
         assertEquals(null, clipEntry("hi", html = "<b>hi</b>", extras = emptyMap()).readComposerContent(parser))
     }
