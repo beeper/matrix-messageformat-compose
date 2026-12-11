@@ -91,7 +91,8 @@ class MatrixMarkdownParser(
         val result = Markdown()
         var copied = 0
         for (entity in content.entities) {
-            result.appendSyntax(content.text.substring(copied, entity.start))
+            val before = content.text.substring(copied, entity.start)
+            result.appendSyntax(before)
             copied = entity.end
             val visible = content.text.substring(entity.start, entity.end)
             val valid = when (entity) {
@@ -102,7 +103,7 @@ class MatrixMarkdownParser(
             val resolved = PastedEntity(entity, visible).takeIf { valid }?.let(resolveEntity)
             if (resolved == null) {
                 // A backslash before the entity was literal, but would escape the text that replaces it
-                val backslashes = result.text.takeLastWhile { it == '\\' }.length
+                val backslashes = before.takeLastWhile { it == '\\' }.length
                 if (flavour.features.isNotEmpty() && backslashes % 2 == 1) result.appendSyntax("\\")
                 result.appendText(visible)
             } else {

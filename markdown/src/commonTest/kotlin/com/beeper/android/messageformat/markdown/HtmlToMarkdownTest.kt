@@ -289,6 +289,11 @@ class HtmlToMarkdownTest {
         val pasted = parser.resolvePasted(content, allowRoomMention = false) { null }
         assertEquals(MatrixMarkdownContent("\\\\@Al \\\\\\_x\\_ \\\\@Bo"), pasted)
         assertEquals("\\@Al \\_x_ \\@Bo", parser.toHtml(pasted))
+        val adjacent = MatrixMarkdownContent(
+            "Al\\Bo",
+            listOf(MatrixInlineEntity.UserMention(0, 3, "@al:example.org"), MatrixInlineEntity.UserMention(3, 5, "@bo:example.org")),
+        )
+        assertEquals("Al\\Bo", parser.toHtml(parser.resolvePasted(adjacent, allowRoomMention = false) { null }))
     }
 
     @Test
