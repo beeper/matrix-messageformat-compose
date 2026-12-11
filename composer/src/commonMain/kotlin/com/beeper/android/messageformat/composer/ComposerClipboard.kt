@@ -13,6 +13,7 @@ import androidx.compose.ui.text.TextRange
 import com.beeper.android.messageformat.markdown.MatrixInlineEntity
 import com.beeper.android.messageformat.markdown.MatrixMarkdownContent
 import com.beeper.android.messageformat.markdown.MatrixMarkdownParser
+import com.beeper.android.messageformat.markdown.PastedEntity
 import kotlinx.serialization.json.Json
 
 private const val ENTITIES_KEY = "com.beeper.android.messageformat.entities.v1"
@@ -42,17 +43,22 @@ fun messageClipEntry(body: String, html: String?, roomMention: Boolean = false):
 /**
  * What a composer pastes for this clip as markdown in what [parser] supports: a composer clip with its entities, or
  * a message clip from [messageClipEntry]. Null for any other clip, which is pasted as plain text.
- * Room mentions are kept only if [allowRoomMention], such as when the user may mention the room, and only where they
- * show as [parser] shows them, since the clip text is pasted as it is.
+ * Any app can write such a clip, so its entities go through [MatrixMarkdownParser.resolvePasted].
  */
-fun ClipEntry.readComposerContent(parser: MatrixMarkdownParser, allowRoomMention: Boolean = true): MatrixMarkdownContent? {
-    readComposerEntities()?.let { content ->
-        return if (allowRoomMention) parser.dropMismatchedRoomMentions(content)
-        else MatrixMarkdownContent(content.text, content.entities.filter { it !is MatrixInlineEntity.RoomMention })
-    }
+fun ClipEntry.readComposerContent(
+    parser: MatrixMarkdownParser,
+    allowRoomMention: Boolean = true,
+    resolveEntity: (PastedEntity) -> PastedEntity? = { it },
+): MatrixMarkdownContent? {
+    val content = readComposerEntities() ?: readMessage(parser) ?: return null
+    return parser.resolvePasted(content, allowRoomMention, resolveEntity)
+}
+
+private fun ClipEntry.readMessage(parser: MatrixMarkdownParser): MatrixMarkdownContent? {
     // Only clips from messageClipEntry carry this key, so only their HTML is known to be Matrix HTML
-    val roomMention = (readExtra(ROOM_MENTION_KEY)?.toBooleanStrictOrNull() ?: return null) && allowRoomMention
-    val html = readHtml()?.takeIf { it.isNotBlank() }
+    val roomMention = readExtra(ROOM_MENTION_KEY)?.toBooleanStrictOrNull() ?: return null
+    // Larger HTML than messageClipEntry writes would only slow down the paste, so its plain text is pasted instead
+    val html = readHtml()?.takeIf { it.isNotBlank() && it.length <= MAX_CLIP_DATA_LENGTH }
     return runCatching {
         if (html != null) {
             parser.fromHtml(html, allowRoomMention = roomMention)
@@ -86,6 +92,7 @@ internal expect fun Modifier.composerPaste(
     state: MatrixMarkdownTextFieldState,
     parser: MatrixMarkdownParser,
     allowRoomMention: Boolean,
+    resolveEntity: (PastedEntity) -> PastedEntity?,
 ): Modifier
 
 /** The clipboard for the text field of [state], which adds the entities to what the field copies or cuts. */

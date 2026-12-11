@@ -215,14 +215,95 @@ class HtmlToMarkdownTest {
     }
 
     @Test
-    fun roomMentionsShownDifferentlyAreDropped() {
+    fun pastedRoomMentionsShownDifferentlyBecomeText() {
         val content = MatrixMarkdownContent(
             "@room @everyone",
             listOf(MatrixInlineEntity.RoomMention(0, 5), MatrixInlineEntity.RoomMention(6, 15)),
         )
         assertEquals(
             MatrixMarkdownContent("@room @everyone", listOf(MatrixInlineEntity.RoomMention(0, 5))),
-            parser.dropMismatchedRoomMentions(content),
+            parser.resolvePasted(content, allowRoomMention = true),
+        )
+        assertEquals(MatrixMarkdownContent("@room @everyone"), parser.resolvePasted(content, allowRoomMention = false))
+    }
+
+    @Test
+    fun pastedEntitiesAreWhatTheResolverMakesOfThem() {
+        val content = MatrixMarkdownContent(
+            "@Al, @Mal and @Bob",
+            listOf(
+                MatrixInlineEntity.UserMention(0, 3, "@alice:example.org"),
+                MatrixInlineEntity.UserMention(5, 9, "@mallory:example.org"),
+                MatrixInlineEntity.UserMention(14, 18, "@bob:example.org", contentText = "Bob"),
+            ),
+        )
+        val resolved = parser.resolvePasted(content, allowRoomMention = false) { pasted ->
+            val mention = pasted.entity as MatrixInlineEntity.UserMention
+            when (mention.userId) {
+                "@alice:example.org" -> PastedEntity(mention.copy(contentText = "Alice"), "@Alice Liddell")
+                "@mallory:example.org" -> null
+                else -> pasted
+            }
+        }
+        assertEquals(
+            MatrixMarkdownContent(
+                "@Alice Liddell, @Mal and @Bob",
+                listOf(
+                    MatrixInlineEntity.UserMention(0, 14, "@alice:example.org", contentText = "Alice"),
+                    MatrixInlineEntity.UserMention(25, 29, "@bob:example.org", contentText = "Bob"),
+                ),
+            ),
+            resolved,
+        )
+    }
+
+    @Test
+    fun entitiesPastedAsTextStayLiteral() {
+        val content = MatrixMarkdownContent(
+            "*Alice* and @john_doe and *x",
+            listOf(
+                MatrixInlineEntity.UserMention(0, 7, "@alice:example.org"),
+                MatrixInlineEntity.UserMention(12, 21, "@john:example.org"),
+                MatrixInlineEntity.UserMention(27, 28, "@x:example.org"),
+            ),
+        )
+        assertEquals(
+            MatrixMarkdownContent(
+                "\\*Alice\\* and @john_doe and *x",
+                listOf(MatrixInlineEntity.UserMention(29, 30, "@x:example.org")),
+            ),
+            parser.resolvePasted(content, allowRoomMention = false) { it.takeIf { it.text == "x" } },
+        )
+    }
+
+    @Test
+    fun backslashesBeforeEntitiesPastedAsTextStayLiteral() {
+        val content = MatrixMarkdownContent(
+            "\\@Al \\_x_ \\\\@Bo",
+            listOf(
+                MatrixInlineEntity.UserMention(1, 4, "@al:example.org"),
+                MatrixInlineEntity.UserMention(6, 9, "@x:example.org"),
+                MatrixInlineEntity.UserMention(12, 15, "@bo:example.org"),
+            ),
+        )
+        val pasted = parser.resolvePasted(content, allowRoomMention = false) { null }
+        assertEquals(MatrixMarkdownContent("\\\\@Al \\\\\\_x\\_ \\\\@Bo"), pasted)
+        assertEquals("\\@Al \\_x_ \\@Bo", parser.toHtml(pasted))
+        val adjacent = MatrixMarkdownContent(
+            "Al\\Bo",
+            listOf(MatrixInlineEntity.UserMention(0, 3, "@al:example.org"), MatrixInlineEntity.UserMention(3, 5, "@bo:example.org")),
+        )
+        assertEquals("Al\\Bo", parser.toHtml(parser.resolvePasted(adjacent, allowRoomMention = false) { null }))
+    }
+
+    @Test
+    fun pastedImagesTheStyleRejectsBecomeText() {
+        val style = MatrixBodyPreFormatStyle(isValidInlineImageUri = { it == "mxc://a/ok" })
+        val image = { start: Int, end: Int, uri: String -> MatrixInlineEntity.InlineImage.customEmote(start, end, "e", uri) }
+        val content = MatrixMarkdownContent(":e: :e:", listOf(image(0, 3, "mxc://a/ok"), image(4, 7, "mxc://b/no")))
+        assertEquals(
+            MatrixMarkdownContent(":e: :e:", listOf(image(0, 3, "mxc://a/ok"))),
+            MatrixMarkdownParser(MarkdownFeature.ALL, style).resolvePasted(content, allowRoomMention = false),
         )
     }
 

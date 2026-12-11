@@ -9,6 +9,7 @@ import androidx.compose.ui.platform.AndroidClipboard
 import androidx.compose.ui.platform.ClipEntry
 import androidx.compose.ui.platform.Clipboard
 import com.beeper.android.messageformat.markdown.MatrixMarkdownParser
+import com.beeper.android.messageformat.markdown.PastedEntity
 
 internal actual fun clipEntry(text: String, html: String?, extras: Map<String, String>): ClipEntry {
     val clip = if (html != null) ClipData.newHtmlText(null, text, html) else ClipData.newPlainText(null, text)
@@ -46,10 +47,11 @@ internal actual fun Modifier.composerPaste(
     state: MatrixMarkdownTextFieldState,
     parser: MatrixMarkdownParser,
     allowRoomMention: Boolean,
+    resolveEntity: (PastedEntity) -> PastedEntity?,
 ): Modifier =
     contentReceiver { content ->
         val pasted = content.takeIf { it.source == TransferableContent.Source.Clipboard }
-            ?.clipEntry?.readComposerContent(parser, allowRoomMention)
+            ?.clipEntry?.readComposerContent(parser, allowRoomMention, resolveEntity)
             ?: return@contentReceiver content
         state.insertContent(pasted)
         null

@@ -70,6 +70,21 @@ class ComposerClipboardTest {
     }
 
     @Test
+    fun pastedUserMentionsKeepTheirContentTextUnlessResolvedOtherwise() {
+        val mention = MatrixInlineEntity.UserMention(3, 9, "@alice:example.org", contentText = "Alice")
+        val clip = composerClipEntry(MatrixMarkdownContent("hi @Alice", listOf(mention)))
+        assertEquals(MatrixMarkdownContent("hi @Alice", listOf(mention)), clip.readComposerContent(parser))
+        assertEquals(MatrixMarkdownContent("hi @Alice"), clip.readComposerContent(parser) { null })
+    }
+
+    @Test
+    fun oversizedMessageHtmlPastesItsPlainText() {
+        val html = "<b>" + "a".repeat(64 * 1024) + "</b>"
+        val clip = clipEntry("hi", html, mapOf("com.beeper.android.messageformat.room_mention.v1" to "false"))
+        assertEquals(MatrixMarkdownContent("hi"), clip.readComposerContent(parser))
+    }
+
+    @Test
     fun otherAppsHtmlIsLeftToThePlainPaste() {
         assertEquals(null, clipEntry("hi", html = "<b>hi</b>", extras = emptyMap()).readComposerContent(parser))
     }
