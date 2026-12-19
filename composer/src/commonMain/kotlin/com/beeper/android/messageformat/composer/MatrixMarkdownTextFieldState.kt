@@ -129,6 +129,11 @@ class MatrixMarkdownTextFieldState(
 
     /** Replaces [replaced] with [inserted] and its entities, in one edit. The cursor ends up after [inserted]. */
     fun insertContent(inserted: MatrixMarkdownContent, replaced: TextRange = selection) {
+        insertContent(inserted, replaced, transformation = null)
+    }
+
+    /** [insertContent] as the user's input, which [transformation] transforms like the field's own. */
+    internal fun insertContent(inserted: MatrixMarkdownContent, replaced: TextRange, transformation: InputTransformation?) {
         textFieldState.edit {
             val previous = contentFor(originalText)
             delete(replaced.min, replaced.max)
@@ -139,8 +144,18 @@ class MatrixMarkdownTextFieldState(
             val length = inserted.text.length
             replace(start, start, inserted.text)
             val shifted = kept.map { if (it.start >= start) it.moved(it.start + length, it.end + length) else it }
-            align(previous, shifted + inserted.entities.map { it.moved(it.start + start, it.end + start) }, asCharSequence())
+            val entities = shifted + inserted.entities.map { it.moved(it.start + start, it.end + start) }
             selection = TextRange(start + length)
+            val untransformed = toString()
+            transformation?.let { with(it) { transformInput() } }
+            val transformed = asCharSequence()
+            // A rejected paste keeps the entities of the selection it would have replaced
+            val transformedEntities = if (transformed.contentEquals(originalText)) {
+                previous.entities
+            } else {
+                EntityReconciler.reconcileUnobserved(entities, untransformed, transformed)
+            }
+            align(previous, transformedEntities, transformed)
         }
     }
 
