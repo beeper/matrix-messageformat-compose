@@ -148,7 +148,14 @@ class MatrixMarkdownTextFieldState(
             selection = TextRange(start + length)
             val untransformed = toString()
             transformation?.let { with(it) { transformInput() } }
-            align(previous, EntityReconciler.reconcileUnobserved(entities, untransformed, asCharSequence()), asCharSequence())
+            val transformed = asCharSequence()
+            // A rejected paste keeps the entities of the selection it would have replaced
+            val transformedEntities = if (transformed.contentEquals(originalText)) {
+                previous.entities
+            } else {
+                EntityReconciler.reconcileUnobserved(entities, untransformed, transformed)
+            }
+            align(previous, transformedEntities, transformed)
         }
     }
 

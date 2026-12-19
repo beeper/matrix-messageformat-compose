@@ -308,6 +308,10 @@ class MatrixMarkdownTextFieldStateTest {
         val rejecting = InputTransformation { revertAllChanges() }
         state.insertContent(MatrixMarkdownContent(" @Bob", listOf(bob(1, 5))), state.selection, rejecting)
         state.assertState("hi @Alice there", alice(3, 9))
+        state.edit { selection = TextRange(3, 9) }
+        state.insertContent(MatrixMarkdownContent(" @Bob", listOf(bob(1, 5))), state.selection, rejecting)
+        state.assertState("hi @Alice there", alice(3, 9))
+        assertEquals(TextRange(3, 9), state.textFieldState.selection)
     }
 
     @Test
