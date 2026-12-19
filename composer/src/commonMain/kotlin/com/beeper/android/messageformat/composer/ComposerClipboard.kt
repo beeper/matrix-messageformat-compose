@@ -1,5 +1,6 @@
 package com.beeper.android.messageformat.composer
 
+import androidx.compose.foundation.text.input.InputTransformation
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
@@ -87,12 +88,13 @@ internal expect fun ClipEntry.readExtra(key: String): String?
 /** [base], but with [transform] applied to each clip that is set. */
 internal expect fun transformingClipboard(base: Clipboard, transform: (ClipEntry?) -> ClipEntry?): Clipboard
 
-/** Pastes [readComposerContent] of a clip into [state], where the platform's paste allows it. */
+/** Pastes [readComposerContent] of a clip into [state] through [transformation], where the platform's paste allows it. */
 internal expect fun Modifier.composerPaste(
     state: MatrixMarkdownTextFieldState,
     parser: MatrixMarkdownParser,
     allowRoomMention: Boolean,
     resolveEntity: (PastedEntity) -> PastedEntity?,
+    transformation: InputTransformation?,
 ): Modifier
 
 /** The clipboard for the text field of [state], which adds the entities to what the field copies or cuts. */

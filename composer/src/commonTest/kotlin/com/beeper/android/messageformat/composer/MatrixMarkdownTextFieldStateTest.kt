@@ -286,6 +286,31 @@ class MatrixMarkdownTextFieldStateTest {
     }
 
     @Test
+    fun pastedContentGoesThroughTheAppTransformation() {
+        val state = state()
+        val prefixing = InputTransformation { replace(0, 0, ">> ") }
+        state.insertContent(MatrixMarkdownContent(" @Bob", listOf(bob(1, 5))), state.selection, prefixing)
+        state.assertState(">> hi @Alice there @Bob", alice(6, 12), bob(19, 23))
+        assertEquals(TextRange(23), state.textFieldState.selection)
+    }
+
+    @Test
+    fun pastedEntitiesThatTheAppTransformationChangesBecomePlainText() {
+        val state = state()
+        val lowercasing = InputTransformation { replace(0, length, toString().lowercase()) }
+        state.insertContent(MatrixMarkdownContent(" @Bob", listOf(bob(1, 5))), state.selection, lowercasing)
+        state.assertState("hi @alice there @bob")
+    }
+
+    @Test
+    fun pasteRejectedByTheAppTransformationChangesNothing() {
+        val state = state()
+        val rejecting = InputTransformation { revertAllChanges() }
+        state.insertContent(MatrixMarkdownContent(" @Bob", listOf(bob(1, 5))), state.selection, rejecting)
+        state.assertState("hi @Alice there", alice(3, 9))
+    }
+
+    @Test
     fun insertEntityAddsNoTextOfItsOwn() {
         val state = MatrixMarkdownTextFieldState("hey @al")
         state.insertEntity(TextRange(4, 7), "@Alice") { start, end -> alice(start, end) }

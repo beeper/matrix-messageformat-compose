@@ -192,7 +192,7 @@ fun MatrixMarkdownTextField(
                 .onFocusChanged { if (!it.hasFocus) state.navigatingByKey = false }
                 .then(
                     if (allowFormattedPaste && enabled && !readOnly) {
-                        Modifier.composerPaste(state, parser, allowPasteRoomMentions, resolvePastedEntity)
+                        Modifier.composerPaste(state, parser, allowPasteRoomMentions, resolvePastedEntity, inputTransformation)
                     } else {
                         Modifier
                     }

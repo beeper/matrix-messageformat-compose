@@ -4,6 +4,7 @@ import android.content.ClipData
 import android.os.PersistableBundle
 import androidx.compose.foundation.content.TransferableContent
 import androidx.compose.foundation.content.contentReceiver
+import androidx.compose.foundation.text.input.InputTransformation
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.AndroidClipboard
 import androidx.compose.ui.platform.ClipEntry
@@ -48,11 +49,12 @@ internal actual fun Modifier.composerPaste(
     parser: MatrixMarkdownParser,
     allowRoomMention: Boolean,
     resolveEntity: (PastedEntity) -> PastedEntity?,
+    transformation: InputTransformation?,
 ): Modifier =
     contentReceiver { content ->
         val pasted = content.takeIf { it.source == TransferableContent.Source.Clipboard }
             ?.clipEntry?.readComposerContent(parser, allowRoomMention, resolveEntity)
             ?: return@contentReceiver content
-        state.insertContent(pasted)
+        state.insertContent(pasted, state.selection, transformation)
         null
     }

@@ -2,6 +2,7 @@
 
 package com.beeper.android.messageformat.composer
 
+import androidx.compose.foundation.text.input.InputTransformation
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.ClipEntry
@@ -64,4 +65,5 @@ internal actual fun Modifier.composerPaste(
     parser: MatrixMarkdownParser,
     allowRoomMention: Boolean,
     resolveEntity: (PastedEntity) -> PastedEntity?,
+    transformation: InputTransformation?,
 ): Modifier = this
