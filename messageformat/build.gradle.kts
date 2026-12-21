@@ -16,9 +16,9 @@ kotlin {
 
     jvmToolchain(17)
 
-    androidLibrary {
+    android {
         namespace = "com.beeper.android.messageformat"
-        compileSdk = 37
+        compileSdk { version = release(37) { minorApiLevel = 1 } }
         minSdk = 24
 
         withHostTestBuilder {
@@ -36,9 +36,9 @@ kotlin {
             dependencies {
                 implementation(libs.kotlin.stdlib)
                 implementation(libs.kotlinx.collections.immutable)
-                implementation(compose.runtime)
-                implementation(compose.foundation)
-                implementation(compose.material3)
+                implementation(libs.compose.runtime)
+                implementation(libs.compose.foundation)
+                implementation(libs.compose.material3)
                 implementation(libs.kermit)
                 implementation(libs.jsoup)
                 implementation(libs.kotlinx.serialization.json)

@@ -16,9 +16,9 @@ kotlin {
 
     jvmToolchain(17)
 
-    androidLibrary {
+    android {
         namespace = "com.beeper.android.messageformat.markdown"
-        compileSdk = 37
+        compileSdk { version = release(37) { minorApiLevel = 1 } }
         minSdk = 24
 
         withHostTestBuilder {
@@ -32,7 +32,7 @@ kotlin {
                 implementation(libs.jetbrains.markdown)
                 implementation(libs.jsoup)
                 api(project(":messageformat"))
-                implementation(compose.ui)
+                implementation(libs.compose.ui)
                 implementation(libs.kotlinx.serialization.json)
             }
         }

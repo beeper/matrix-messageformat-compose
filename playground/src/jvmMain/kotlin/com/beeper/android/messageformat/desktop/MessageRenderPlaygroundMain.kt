@@ -18,6 +18,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.input.rememberTextFieldState
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.foundation.text.contextmenu.builder.item
 import androidx.compose.foundation.text.contextmenu.data.TextContextMenuKeys
 import androidx.compose.foundation.text.contextmenu.modifier.appendTextContextMenuComponents
@@ -41,7 +43,6 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
@@ -107,8 +108,8 @@ private fun playground() = application {
 fun TextRenderScreen() {
     var renderScale by remember { mutableFloatStateOf(2f) }
     var fontScale by remember { mutableFloatStateOf(1f) }
-    var textInput by remember { mutableStateOf(EXAMPLE_MESSAGE) }
-    var footerText by remember { mutableStateOf("⏲") }
+    val htmlInputState = rememberTextFieldState(EXAMPLE_MESSAGE)
+    val footerState = rememberTextFieldState("⏲")
     var parseResult by remember { mutableStateOf(MatrixBodyParseResult("")) }
     var strippedParseResult by remember { mutableStateOf(MatrixBodyParseResult("")) }
     var allowRoomMention by remember { mutableStateOf(true) }
@@ -124,9 +125,7 @@ fun TextRenderScreen() {
     var markdownInput by remember { mutableStateOf(false) }
     var markdownFeatures by remember { mutableStateOf(MarkdownFeature.ALL) }
     val composerState = remember { MatrixMarkdownTextFieldState(EXAMPLE_MARKDOWN) }
-    LaunchedEffect(composerState) {
-        snapshotFlow { composerState.text.toString() }.collect { if (markdownInput) textInput = it }
-    }
+    val textInput = if (markdownInput) composerState.text.toString() else htmlInputState.text.toString()
     val markdownParser = remember(markdownFeatures) { MatrixMarkdownParser(markdownFeatures) }
     val htmlInput = remember(textInput, markdownInput, markdownParser, composerState.entities) {
         if (markdownInput) markdownParser.toHtml(textInput, composerState.entities) else textInput
@@ -304,7 +303,7 @@ fun TextRenderScreen() {
                         },
                         overlay = {
                             if (withFooter) {
-                                Text(footerText)
+                                Text(footerState.text.toString())
                             }
                         },
                         forceWrapWidth = forceWrapWidth,
@@ -368,8 +367,10 @@ fun TextRenderScreen() {
                     ToggleRow("Footer", withFooter) { withFooter = it }
                     ToggleRow("Markdown input", markdownInput) {
                         markdownInput = it
-                        if (it) textInput = composerState.text.toString()
-                        if (!it && textInput == EXAMPLE_MARKDOWN) textInput = EXAMPLE_MESSAGE
+                        if (!it) {
+                            val markdown = composerState.text.toString()
+                            htmlInputState.setTextAndPlaceCursorAtEnd(if (markdown == EXAMPLE_MARKDOWN) EXAMPLE_MESSAGE else markdown)
+                        }
                     }
                 }
                 if (markdownInput) {
@@ -438,8 +439,7 @@ fun TextRenderScreen() {
                     }
                 } else {
                     TextField(
-                        value = textInput,
-                        onValueChange = { textInput = it },
+                        state = htmlInputState,
                         modifier = Modifier.fillMaxSize().weight(1f),
                     )
                 }
@@ -450,8 +450,7 @@ fun TextRenderScreen() {
                         style = MaterialTheme.typography.bodyMedium
                     )
                     TextField(
-                        value = footerText,
-                        onValueChange = { footerText = it },
+                        state = footerState,
                         modifier = Modifier.fillMaxWidth(),
                     )
                 }
