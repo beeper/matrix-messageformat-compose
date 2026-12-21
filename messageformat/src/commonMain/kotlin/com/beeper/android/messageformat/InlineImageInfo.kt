@@ -79,6 +79,10 @@ data class InlineImageInfo(
     val emoteFallbackText: String?
         get() = emoteShortcode?.let { ":$it:" }
 
+    /** What to show in place of this image when it can't be drawn. */
+    val fallbackText: String
+        get() = emoteFallbackText ?: alt ?: title ?: if (isEmote) "[emote]" else "[IMG]"
+
     fun placeholder(
         defaultHeight: TextUnit,
         minWidthSp: Int,

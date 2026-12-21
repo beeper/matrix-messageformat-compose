@@ -129,8 +129,7 @@ object StrippedFormattingRenderer {
         return replaceAnnotationContent(matches) { _, _, _ -> AnnotatedString(replacement) }
     }
 
-    private fun defaultInlineImageReplacement(info: InlineImageInfo): String =
-        info.emoteFallbackText ?: info.alt ?: info.title ?: if (info.isEmote) "[emote]" else "[IMG]"
+    private fun defaultInlineImageReplacement(info: InlineImageInfo): String = info.fallbackText
 
     private fun defaultSpoilerReplacement(spoiler: AnnotatedString): String =
         "█".repeat(spoiler.length)
