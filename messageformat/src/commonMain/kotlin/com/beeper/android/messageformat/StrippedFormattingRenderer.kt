@@ -54,6 +54,7 @@ object StrippedFormattingRenderer {
     /**
      * [formattedContentToPlainString] as an AnnotatedString with the same text, in which inline images stay inline
      * content over their replacement text, with their [MatrixBodyAnnotations.INLINE_IMAGE] annotation.
+     * It carries no other annotations, so it renders as the same single run of text.
      */
     fun formattedContentToStrippedText(
         parseResult: MatrixBodyParseResult,
@@ -74,6 +75,25 @@ object StrippedFormattingRenderer {
             .trim()
             .replace(if (stripNewlines) STRIP_WHITESPACE_REGEX else STRIP_WHITESPACE_EXCEPT_NEWLINES_REGEX, " ")
             .let { if (stripNewlines) it else it.replace(REPEATED_NEWLINES_REGEX, "\n") }
+            .keepOnlyInlineImages(parseResult.inlineImages)
+    }
+
+    private fun AnnotatedString.keepOnlyInlineImages(inlineImages: Map<String, InlineImageInfo>): AnnotatedString {
+        val images = getStringAnnotations(MatrixBodyAnnotations.INLINE_IMAGE, 0, length)
+            .filter { it.item in inlineImages && it.start < it.end }
+            .sortedBy { it.start }
+        return buildAnnotatedString {
+            var cursor = 0
+            for (image in images) {
+                if (image.start < cursor) continue
+                append(this@keepOnlyInlineImages.text, cursor, image.start)
+                val start = length
+                appendInlineContent(image.item, this@keepOnlyInlineImages.text.substring(image.start, image.end))
+                addStringAnnotation(MatrixBodyAnnotations.INLINE_IMAGE, image.item, start, length)
+                cursor = image.end
+            }
+            append(this@keepOnlyInlineImages.text, cursor, this@keepOnlyInlineImages.text.length)
+        }
     }
 
     private fun AnnotatedString.trim(): AnnotatedString {
@@ -164,9 +184,11 @@ object StrippedFormattingRenderer {
         }
         val replacement = inlineImageReplacement(info)
         if (keepInlineImages) {
+            // The text under an image must not be changed by the whitespace cleanup, which would split the image
+            val text = replacement.replace(ZERO_WIDTH_SPACE_REGEX, "").trim().replace(STRIP_WHITESPACE_REGEX, " ")
             buildAnnotatedString {
-                appendInlineContent(id, replacement)
-                addStringAnnotation(MatrixBodyAnnotations.INLINE_IMAGE, id, 0, length)
+                append(text)
+                if (text.isNotEmpty()) addStringAnnotation(MatrixBodyAnnotations.INLINE_IMAGE, id, 0, length)
             }
         } else {
             AnnotatedString(replacement)

@@ -50,6 +50,28 @@ class StrippedFormattingRendererTest {
     }
 
     @Test
+    fun strippedTextKeepsOnlyInlineImageAnnotations() {
+        val html = """<ul><li>one <img src="mxc://example.org/a" alt="photo&#10;of   a​cat"></li><li><b>two</b></li></ul>"""
+        val parseResult = MatrixHtmlParser().parseHtml(html, MatrixBodyPreFormatStyle(), allowRoomMention = false)
+        val stripped = StrippedFormattingRenderer.formattedContentToStrippedText(parseResult)
+        assertEquals(StrippedFormattingRenderer.formattedContentToPlainString(parseResult), stripped.text)
+        assertTrue(stripped.text.contains("one photo of acat"), stripped.text)
+        assertTrue(stripped.paragraphStyles.isEmpty())
+        assertTrue(stripped.spanStyles.isEmpty())
+        val images = stripped.getStringAnnotations(MatrixBodyAnnotations.INLINE_IMAGE, 0, stripped.length)
+        assertEquals(listOf("photo of acat"), images.map { stripped.text.substring(it.start, it.end) })
+    }
+
+    @Test
+    fun emptyInlineImageReplacementDropsTheImage() {
+        val html = """a <img src="mxc://example.org/a" alt="photo"> b"""
+        val parseResult = MatrixHtmlParser().parseHtml(html, MatrixBodyPreFormatStyle(), allowRoomMention = false)
+        assertEquals("a b", StrippedFormattingRenderer.formattedContentToPlainString(parseResult, inlineImageReplacement = { "" }))
+        val stripped = StrippedFormattingRenderer.formattedContentToStrippedText(parseResult, inlineImageReplacement = { "" })
+        assertTrue(stripped.getStringAnnotations(MatrixBodyAnnotations.INLINE_IMAGE, 0, stripped.length).isEmpty())
+    }
+
+    @Test
     fun strippedTextCleansUpWhitespaceLikePlainString() {
         listOf(
             "<p>  a </p>\n\n<p>b\u200B  c</p>",
