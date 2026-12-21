@@ -1,8 +1,10 @@
 package com.beeper.android.messageformat
 
+import androidx.compose.foundation.text.appendInlineContent
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.ParagraphStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.sp
 import co.touchlab.kermit.Logger
@@ -32,36 +34,99 @@ object StrippedFormattingRenderer {
     private val STRIP_WHITESPACE_REGEX = "\\s+".toRegex()
     private val STRIP_WHITESPACE_EXCEPT_NEWLINES_REGEX = "[\\s&&[^\\n]]+".toRegex()
 
+    private val ZERO_WIDTH_SPACE_REGEX = "\u200B".toRegex()
+    private val REPEATED_NEWLINES_REGEX = "\n{2,}".toRegex()
+
     fun formattedContentToPlainString(
         parseResult: MatrixBodyParseResult,
         formatter: MatrixBodyStyledFormatter = MatrixBodyToPlaintextFormatter(),
         stripNewlines: Boolean = true,
         spoilerReplacement: (AnnotatedString) -> String = ::defaultSpoilerReplacement,
         inlineImageReplacement: (InlineImageInfo) -> String = ::defaultInlineImageReplacement,
-    ): String {
+    ): String = stripFormatting(
+        parseResult,
+        formatter,
+        stripNewlines,
+        spoilerReplacement,
+        inlineImageReplacement,
+        keepInlineImages = false,
+    ).text
+
+    /**
+     * Like [formattedContentToPlainString], but inline images stay inline content over their replacement text, with
+     * their [MatrixBodyAnnotations.INLINE_IMAGE] annotation. Whitespace in that text is collapsed, so the image stays
+     * one range. The result carries no other annotations, so it renders as a single run of text.
+     */
+    fun formattedContentToStrippedText(
+        parseResult: MatrixBodyParseResult,
+        formatter: MatrixBodyStyledFormatter = MatrixBodyToPlaintextFormatter(),
+        stripNewlines: Boolean = true,
+        spoilerReplacement: (AnnotatedString) -> String = ::defaultSpoilerReplacement,
+        inlineImageReplacement: (InlineImageInfo) -> String = ::defaultInlineImageReplacement,
+    ): AnnotatedString = stripFormatting(
+        parseResult,
+        formatter,
+        stripNewlines,
+        spoilerReplacement,
+        inlineImageReplacement,
+        keepInlineImages = true,
+    )
+
+    private fun stripFormatting(
+        parseResult: MatrixBodyParseResult,
+        formatter: MatrixBodyStyledFormatter,
+        stripNewlines: Boolean,
+        spoilerReplacement: (AnnotatedString) -> String,
+        inlineImageReplacement: (InlineImageInfo) -> String,
+        keepInlineImages: Boolean,
+    ): AnnotatedString {
         return stripFormattingKeepingAnnotations(
             parseResult,
             formatter,
             spoilerReplacement,
-            inlineImageReplacement
-        ).toString()
+            inlineImageReplacement,
+            keepInlineImages,
+        )
             // Zero-width spaces, e.g. leading inline table placeholders for indention purposes
-            .replace("\u200B", "")
+            .replace(ZERO_WIDTH_SPACE_REGEX, "")
             .trim()
             .replace(if (stripNewlines) STRIP_WHITESPACE_REGEX else STRIP_WHITESPACE_EXCEPT_NEWLINES_REGEX, " ")
-            .let {
-                if (stripNewlines) {
-                    it
-                } else {
-                    var tmp: String
-                    var new = it
-                    do {
-                        tmp = new
-                        new = tmp.replace("\n\n", "\n")
-                    } while (tmp != new)
-                    new
-                }
+            .let { if (stripNewlines) it else it.replace(REPEATED_NEWLINES_REGEX, "\n") }
+            .keepOnlyInlineImages(parseResult.inlineImages)
+    }
+
+    private fun AnnotatedString.keepOnlyInlineImages(inlineImages: Map<String, InlineImageInfo>): AnnotatedString {
+        val images = getStringAnnotations(MatrixBodyAnnotations.INLINE_IMAGE, 0, length)
+            .filter { it.item in inlineImages && it.start < it.end }
+            .sortedBy { it.start }
+        return buildAnnotatedString {
+            var cursor = 0
+            for (image in images) {
+                if (image.start < cursor) continue
+                append(this@keepOnlyInlineImages.text, cursor, image.start)
+                val start = length
+                appendInlineContent(image.item, this@keepOnlyInlineImages.text.substring(image.start, image.end))
+                addStringAnnotation(MatrixBodyAnnotations.INLINE_IMAGE, image.item, start, length)
+                cursor = image.end
             }
+            append(this@keepOnlyInlineImages.text, cursor, this@keepOnlyInlineImages.text.length)
+        }
+    }
+
+    private fun AnnotatedString.trim(): AnnotatedString {
+        val start = text.indexOfFirst { !it.isWhitespace() }
+        if (start < 0) return AnnotatedString("")
+        return subSequence(start, text.indexOfLast { !it.isWhitespace() } + 1)
+    }
+
+    /** Replaces each match of [regex] with [replacement], keeping the annotations on the remaining text. */
+    private fun AnnotatedString.replace(regex: Regex, replacement: String): AnnotatedString {
+        val matches = regex.findAll(text)
+            // Replacing a match by itself would only split the annotations around it
+            .filter { it.value != replacement }
+            .map { AnnotatedString.Range(Unit, it.range.first, it.range.last + 1) }
+            .toList()
+        return replaceAnnotationContent(matches) { _, _, _ -> AnnotatedString(replacement) }
     }
 
     private fun defaultInlineImageReplacement(info: InlineImageInfo): String =
@@ -74,7 +139,15 @@ object StrippedFormattingRenderer {
         parseResult: MatrixBodyParseResult,
         formatter: MatrixBodyStyledFormatter = MatrixBodyToPlaintextFormatter(),
         spoilerReplacement: (AnnotatedString) -> String = ::defaultSpoilerReplacement,
-        inlineImageReplacement: ((InlineImageInfo) -> String)? = ::defaultInlineImageReplacement
+        inlineImageReplacement: ((InlineImageInfo) -> String)? = ::defaultInlineImageReplacement,
+    ) = stripFormattingKeepingAnnotations(parseResult, formatter, spoilerReplacement, inlineImageReplacement, keepInlineImages = false)
+
+    private fun stripFormattingKeepingAnnotations(
+        parseResult: MatrixBodyParseResult,
+        formatter: MatrixBodyStyledFormatter,
+        spoilerReplacement: (AnnotatedString) -> String,
+        inlineImageReplacement: ((InlineImageInfo) -> String)?,
+        keepInlineImages: Boolean,
     ): AnnotatedString {
         // Strip spoilers, formatting, and unnecessary whitespace
         return formatter
@@ -85,7 +158,7 @@ object StrippedFormattingRenderer {
             .stripMatrixSpoilers(spoilerReplacement)
             .let {
                 if (inlineImageReplacement != null) {
-                    it.replaceInlineImages(parseResult.inlineImages, inlineImageReplacement)
+                    it.replaceInlineImages(parseResult.inlineImages, inlineImageReplacement, keepInlineImages)
                 } else {
                     it
                 }
@@ -117,6 +190,7 @@ object StrippedFormattingRenderer {
     private fun AnnotatedString.replaceInlineImages(
         inlineImages: Map<String, InlineImageInfo>,
         inlineImageReplacement: ((InlineImageInfo) -> String),
+        keepInlineImages: Boolean,
     ) = if (inlineImages.isEmpty()) this else replaceAnnotationContent(
         MatrixBodyAnnotations.INLINE_IMAGE,
     ) { content, id ->
@@ -125,7 +199,17 @@ object StrippedFormattingRenderer {
             Logger.withTag("replaceInlineImages").w("Unknown URI: $id")
             return@replaceAnnotationContent content
         }
-        AnnotatedString(inlineImageReplacement(info))
+        val replacement = inlineImageReplacement(info)
+        if (keepInlineImages) {
+            // The text under an image must not be changed by the whitespace cleanup, which would split the image
+            val text = replacement.replace(ZERO_WIDTH_SPACE_REGEX, "").trim().replace(STRIP_WHITESPACE_REGEX, " ")
+            buildAnnotatedString {
+                append(text)
+                if (text.isNotEmpty()) addStringAnnotation(MatrixBodyAnnotations.INLINE_IMAGE, id, 0, length)
+            }
+        } else {
+            AnnotatedString(replacement)
+        }
     }
 
     /** Surrounds the content of every paragraph with newlines, also when paragraphs are nested. */
