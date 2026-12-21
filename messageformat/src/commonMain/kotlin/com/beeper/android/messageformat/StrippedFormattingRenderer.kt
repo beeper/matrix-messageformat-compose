@@ -43,18 +43,19 @@ object StrippedFormattingRenderer {
         stripNewlines: Boolean = true,
         spoilerReplacement: (AnnotatedString) -> String = ::defaultSpoilerReplacement,
         inlineImageReplacement: (InlineImageInfo) -> String = ::defaultInlineImageReplacement,
-    ): String = formattedContentToStrippedText(
+    ): String = stripFormatting(
         parseResult,
         formatter,
         stripNewlines,
         spoilerReplacement,
         inlineImageReplacement,
+        keepInlineImages = false,
     ).text
 
     /**
-     * [formattedContentToPlainString] as an AnnotatedString with the same text, in which inline images stay inline
-     * content over their replacement text, with their [MatrixBodyAnnotations.INLINE_IMAGE] annotation.
-     * It carries no other annotations, so it renders as the same single run of text.
+     * Like [formattedContentToPlainString], but inline images stay inline content over their replacement text, with
+     * their [MatrixBodyAnnotations.INLINE_IMAGE] annotation. Whitespace in that text is collapsed, so the image stays
+     * one range. The result carries no other annotations, so it renders as a single run of text.
      */
     fun formattedContentToStrippedText(
         parseResult: MatrixBodyParseResult,
@@ -62,13 +63,29 @@ object StrippedFormattingRenderer {
         stripNewlines: Boolean = true,
         spoilerReplacement: (AnnotatedString) -> String = ::defaultSpoilerReplacement,
         inlineImageReplacement: (InlineImageInfo) -> String = ::defaultInlineImageReplacement,
+    ): AnnotatedString = stripFormatting(
+        parseResult,
+        formatter,
+        stripNewlines,
+        spoilerReplacement,
+        inlineImageReplacement,
+        keepInlineImages = true,
+    )
+
+    private fun stripFormatting(
+        parseResult: MatrixBodyParseResult,
+        formatter: MatrixBodyStyledFormatter,
+        stripNewlines: Boolean,
+        spoilerReplacement: (AnnotatedString) -> String,
+        inlineImageReplacement: (InlineImageInfo) -> String,
+        keepInlineImages: Boolean,
     ): AnnotatedString {
         return stripFormattingKeepingAnnotations(
             parseResult,
             formatter,
             spoilerReplacement,
             inlineImageReplacement,
-            keepInlineImages = true,
+            keepInlineImages,
         )
             // Zero-width spaces, e.g. leading inline table placeholders for indention purposes
             .replace(ZERO_WIDTH_SPACE_REGEX, "")

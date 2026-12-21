@@ -63,6 +63,13 @@ class StrippedFormattingRendererTest {
     }
 
     @Test
+    fun plainStringKeepsCustomReplacementWhitespace() {
+        val parseResult = MatrixHtmlParser().parseHtml("""see<img src="mxc://example.org/a">here""", MatrixBodyPreFormatStyle(), allowRoomMention = false)
+        assertEquals("see [image] here", StrippedFormattingRenderer.formattedContentToPlainString(parseResult, inlineImageReplacement = { " [image] " }))
+        assertEquals("see\nhere", StrippedFormattingRenderer.formattedContentToPlainString(parseResult, stripNewlines = false, inlineImageReplacement = { "\n" }))
+    }
+
+    @Test
     fun emptyInlineImageReplacementDropsTheImage() {
         val html = """a <img src="mxc://example.org/a" alt="photo"> b"""
         val parseResult = MatrixHtmlParser().parseHtml(html, MatrixBodyPreFormatStyle(), allowRoomMention = false)
