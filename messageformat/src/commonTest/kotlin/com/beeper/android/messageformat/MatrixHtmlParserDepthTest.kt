@@ -30,7 +30,7 @@ class MatrixHtmlParserDepthTest {
 
     private fun <T> onSmallStack(block: () -> T): T {
         // Loads the classes involved, which doesn't fit on the small stack below
-        block()
+        val _ = block()
         var result: T? = null
         var error: Throwable? = null
         val thread = Thread(null, { result = block() }, "small-stack", 512 * 1024)

@@ -19,9 +19,9 @@ kotlin {
         optIn.add("androidx.compose.foundation.ExperimentalFoundationApi")
     }
 
-    androidLibrary {
+    android {
         namespace = "com.beeper.android.messageformat.composer"
-        compileSdk = 37
+        compileSdk { version = release(37) { minorApiLevel = 1 } }
         minSdk = 24
 
         withHostTestBuilder {
@@ -33,9 +33,9 @@ kotlin {
             dependencies {
                 implementation(libs.kotlin.stdlib)
                 api(project(":markdown"))
-                implementation(compose.runtime)
-                implementation(compose.foundation)
-                implementation(compose.ui)
+                implementation(libs.compose.runtime)
+                implementation(libs.compose.foundation)
+                implementation(libs.compose.ui)
                 implementation(libs.kermit)
                 implementation(libs.kotlinx.serialization.json)
             }

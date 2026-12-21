@@ -43,11 +43,11 @@ object MatrixPatterns {
         } catch (_: Exception) {
             return null
         }
-        if (parsed.pathSegments.size <= 2) {
+        if (parsed.rawSegments.size <= 2) {
             return null
         }
         // First segment is just blank, second is just the '#'
-        val segments = parsed.pathSegments.subList(2, parsed.pathSegments.size)
+        val segments = parsed.rawSegments.subList(2, parsed.rawSegments.size)
         when (segments.size) {
             1 -> {
                 val segment = segments.first()
