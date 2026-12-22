@@ -11,6 +11,8 @@ class MatrixMarkdownParserTest {
     private fun html(markdown: String, features: Set<MarkdownFeature> = MarkdownFeature.ALL): String =
         MatrixMarkdownParser(features).toHtml(markdown)
 
+    private val closedCodeBlocksOnly = MarkdownFeature.ALL - MarkdownFeature.UNCLOSED_CODE_BLOCK
+
     @Test
     fun newlinesBecomeLineBreaksInsideEmphasis() {
         assertEquals("<strong>one<br>two</strong>", html("**one\ntwo**"))
@@ -41,12 +43,12 @@ class MatrixMarkdownParserTest {
 
     @Test
     fun fencesCloseOnlyWithAtLeastTheirDelimiter() {
-        assertEquals("<p>~~~a b</p><pre><code>code\n</code></pre>", html("~~~a b\n```\ncode\n```"))
-        assertEquals("````<br>x<br>```", html("````\nx\n```"))
+        assertEquals("<p>~~~a b</p><pre><code>code\n</code></pre>", html("~~~a b\n```\ncode\n```", closedCodeBlocksOnly))
+        assertEquals("````<br>x<br>```", html("````\nx\n```", closedCodeBlocksOnly))
         assertEquals("<pre><code>x\n</code></pre>", html("```\nx\n````"))
         assertEquals(
             "<ul><li><pre><code>x\n</code></pre></li></ul><p>```<br>y</p>",
-            html("- ```\n  x\n  ```\n```\ny"),
+            html("- ```\n  x\n  ```\n```\ny", closedCodeBlocksOnly),
         )
     }
 
@@ -54,9 +56,25 @@ class MatrixMarkdownParserTest {
     fun unclosedFencesParseInLinearTime() {
         listOf("```x y\n", "> ```x y\n", "```x y\n> ```x y\n").forEach { line ->
             val markdown = line.repeat(20_000)
-            val duration = measureTime { MatrixMarkdownParser(MarkdownFeature.ALL).annotateSource(markdown) }
+            val duration = measureTime { MatrixMarkdownParser(closedCodeBlocksOnly).annotateSource(markdown) }
             assertTrue(duration < 2.seconds, "took $duration")
         }
+    }
+
+    @Test
+    fun unclosedFencesRunToTheEndOfTheirContainer() {
+        assertEquals("<p>a</p><pre><code>x\n\ny\n</code></pre>", html("a\n```\nx\n\ny"))
+        assertEquals("<pre><code class=\"language-kotlin\">x\n</code></pre>", html("```kotlin\nx"))
+        assertEquals("<pre><code>x\n```\n</code></pre>", html("````\nx\n```"))
+        assertEquals("<blockquote><pre><code>x\n</code></pre></blockquote><p>y</p>", html("> ```\n> x\n\ny"))
+        assertEquals("<ul><li><pre><code>x\n</code></pre></li><li>y</li></ul>", html("- ```\n  x\n- y"))
+    }
+
+    @Test
+    fun unclosedFencesStayTextWithoutTheirFeature() {
+        assertEquals("```<br>x", html("```\nx", closedCodeBlocksOnly))
+        assertEquals("~~~<br>x", html("~~~\nx", closedCodeBlocksOnly))
+        assertEquals("```<br>x", html("```\nx", setOf(MarkdownFeature.UNCLOSED_CODE_BLOCK)))
     }
 
     @Test
@@ -80,8 +98,8 @@ class MatrixMarkdownParserTest {
         assertEquals("<pre><code class=\"language-kotlin\">x\n</code></pre>", html("~~~kotlin\nx\n~~~"))
         assertEquals("<pre><code>one two\nx\n</code></pre>", html("~~~one two\nx\n~~~"))
         assertEquals("<pre><code>x\n</code></pre>", html("~~~\nx~~~"))
-        assertEquals("~~~one two~~~", html("~~~one two~~~"))
-        assertEquals("~~~<br>unclosed", html("~~~\nunclosed"))
+        assertEquals("~~~one two~~~", html("~~~one two~~~", closedCodeBlocksOnly))
+        assertEquals("<pre><code>unclosed\n</code></pre>", html("~~~\nunclosed"))
     }
 
     @Test

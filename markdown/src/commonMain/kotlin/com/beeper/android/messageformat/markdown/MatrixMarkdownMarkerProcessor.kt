@@ -20,7 +20,9 @@ internal class MatrixMarkdownMarkerProcessor(
 ) : CommonMarkMarkerProcessor(productionHolder, constraintsBase) {
 
     private val markerBlockProviders = buildList<MarkerBlockProvider<MarkerProcessor.StateInfo>> {
-        if (MarkdownFeature.CODE_BLOCK in features) add(MatrixCodeFenceProvider())
+        if (MarkdownFeature.CODE_BLOCK in features) {
+            add(MatrixCodeFenceProvider(allowUnclosed = MarkdownFeature.UNCLOSED_CODE_BLOCK in features))
+        }
         if (MarkdownFeature.HORIZONTAL_RULE in features) add(HorizontalRuleProvider())
         if (MarkdownFeature.BLOCKQUOTE in features) add(BlockQuoteProvider())
         if (MarkdownFeature.UNORDERED_LIST in features || MarkdownFeature.ORDERED_LIST in features) {
