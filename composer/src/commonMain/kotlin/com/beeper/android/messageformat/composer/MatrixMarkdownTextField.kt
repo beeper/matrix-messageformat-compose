@@ -50,7 +50,6 @@ import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.TextUnit
-import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.toOffset
 import com.beeper.android.messageformat.DrawPosition
 import com.beeper.android.messageformat.InlineImageInfo
@@ -71,7 +70,7 @@ import kotlin.math.roundToInt
  * A text field that formats markdown in place, as [features] allow.
  * Inline images, such as custom emotes, are drawn by [inlineContent] and sized by its placeholders, like the inline
  * images of a message. It gets the [MatrixInlineEntity.InlineImage.image] of each, keyed by [InlineImageInfo.id].
- * Without [inlineContent], inline images show as their text.
+ * An inline image shows as its text if [inlineContent] is null or has no entry for it.
  * [drawMark] draws the marks of [state], which do not show without it. It draws behind the text, once per
  * line a mark is on, given where the mark is on that line and the line's baseline. [onMarkClick] is told of
  * a tap on a mark, but not of a drag or long press, with the bounds of the mark on the tapped line. The tap
@@ -122,10 +121,8 @@ fun MatrixMarkdownTextField(
     val currentImageContent by rememberUpdatedState(imageContent)
     val renderer = remember(parser, formatter, textStyle, textMeasurer, density) {
         ComposerRenderer(parser, formatter) { entity ->
-            currentImageContent?.let { content ->
-                val placeholder = content[entity.image.id]?.placeholder
-                val size = placeholder?.let { MatrixComposerImageSize(it.width, it.height) } ?: MatrixComposerImageSize.Default
-                imagePlaceholderStyle(size, textStyle, textMeasurer, density)
+            currentImageContent?.get(entity.image.id)?.placeholder?.let { placeholder ->
+                imagePlaceholderStyle(MatrixComposerImageSize(placeholder.width, placeholder.height), textStyle, textMeasurer, density)
             }
         }
     }
@@ -253,11 +250,7 @@ private fun ComposerRender.markSegments(mark: ComposerTextMark<*>, layout: TextL
 }
 
 /** The size of an inline image in a [MatrixMarkdownTextField], in sp or in em of the text's font size. */
-internal data class MatrixComposerImageSize(val width: TextUnit, val height: TextUnit) {
-    companion object {
-        val Default = MatrixComposerImageSize(1.em, 1.em)
-    }
-}
+internal data class MatrixComposerImageSize(val width: TextUnit, val height: TextUnit)
 
 /** Lays out each inline image of [render] over its placeholder character. */
 @Composable
