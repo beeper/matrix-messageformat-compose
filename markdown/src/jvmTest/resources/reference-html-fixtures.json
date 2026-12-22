@@ -137,11 +137,11 @@
   },
   {
     "markdown": "```\nunclosed",
-    "html": "```<br>\nunclosed"
+    "html": "<pre><code>unclosed\n</code></pre>"
   },
   {
     "markdown": "~~~\nunclosed",
-    "html": "~~~<br>\nunclosed"
+    "html": "<pre><code>unclosed\n</code></pre>"
   },
   {
     "markdown": "> ```\n> x\n> ```",

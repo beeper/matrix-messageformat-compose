@@ -16,6 +16,8 @@ enum class MarkdownFeature {
     INLINE_CODE,
     /** Fenced code blocks */
     CODE_BLOCK,
+    /** Lets a non-empty [CODE_BLOCK] without a closing fence run to the end of the text, quote or list item */
+    UNCLOSED_CODE_BLOCK,
     /** `[text](url)` */
     INLINE_LINK,
     /** `<https://example.org>` and `<mail@example.org>` */

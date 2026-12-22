@@ -190,7 +190,7 @@ class MarkdownSourceAnnotatorTest {
         )
         val markers = result.annotated(MatrixBodyAnnotations.SYNTAX_MARKER)
             .map { (text, feature) -> text.trimEnd() to MarkdownFeature.valueOf(feature) }
-        assertEquals(MarkdownFeature.ALL, markers.map { it.second }.toSet())
+        assertEquals(MarkdownFeature.ALL - MarkdownFeature.UNCLOSED_CODE_BLOCK, markers.map { it.second }.toSet())
         assertEquals(
             listOf(
                 "#" to MarkdownFeature.HEADING,
