@@ -56,25 +56,32 @@ class MatrixMarkdownParserTest {
     fun unclosedFencesParseInLinearTime() {
         listOf("```x y\n", "> ```x y\n", "```x y\n> ```x y\n").forEach { line ->
             val markdown = line.repeat(20_000)
-            val duration = measureTime { MatrixMarkdownParser(closedCodeBlocksOnly).annotateSource(markdown) }
-            assertTrue(duration < 2.seconds, "took $duration")
+            listOf(MarkdownFeature.ALL, closedCodeBlocksOnly).forEach { features ->
+                val duration = measureTime { MatrixMarkdownParser(features).annotateSource(markdown) }
+                assertTrue(duration < 2.seconds, "took $duration")
+            }
         }
     }
 
     @Test
     fun unclosedFencesRunToTheEndOfTheirContainer() {
         assertEquals("<p>a</p><pre><code>x\n\ny\n</code></pre>", html("a\n```\nx\n\ny"))
+        assertEquals("<pre><code class=\"language-kotlin\">x\n</code></pre>", html("```kotlin\nx"))
         assertEquals("<pre><code>one two\nx\n</code></pre>", html("```one two\nx"))
+        assertEquals("<pre><code>\nx\n</code></pre>", html("```\n\nx"))
         assertEquals("<pre><code>x\n```\n</code></pre>", html("````\nx\n```"))
         assertEquals("<blockquote><pre><code>x\n</code></pre></blockquote><p>y</p>", html("> ```\n> x\n\ny"))
         assertEquals("<ul><li><pre><code>x\n</code></pre></li><li>y</li></ul>", html("- ```\n  x\n- y"))
     }
 
     @Test
-    fun unclosedFencesWithLanguageStayText() {
+    fun unclosedFencesWithoutTextAfterThemStayText() {
+        assertEquals("```", html("```"))
         assertEquals("```hi", html("```hi"))
-        assertEquals("~~~wow", html("~~~wow"))
-        assertEquals("```kotlin<br>x", html("```kotlin\nx"))
+        assertEquals("~~~one two~~~", html("~~~one two~~~"))
+        assertEquals("a<br>~~~~~~~~", html("a\n~~~~~~~~\n\n"))
+        assertEquals("<blockquote><p>```</p></blockquote><p>x</p>", html("> ```\n\nx"))
+        assertEquals("<ul><li>```</li><li>x</li></ul>", html("- ```\n- x"))
     }
 
     @Test

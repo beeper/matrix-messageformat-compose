@@ -15,7 +15,7 @@ import org.intellij.markdown.parser.sequentialparsers.SequentialParser
 /**
  * Opens code fences. Text after the opening fence is a language only when it is a single word,
  * otherwise it is the first line of code. An unclosed fence is a code block only if [allowUnclosed] is set
- * and it has no language.
+ * and there is text on the lines after it.
  */
 internal class MatrixCodeFenceProvider(
     private val allowUnclosed: Boolean,
@@ -37,10 +37,20 @@ internal class MatrixCodeFenceProvider(
     private fun opening(pos: LookaheadText.Position, constraints: MarkdownConstraints): MatrixCodeFence.Opening? {
         if (!MarkerBlockProvider.isStartOfLineWithConstraints(pos, constraints)) return null
         val opening = MatrixCodeFence.opening(pos.currentLineFromPosition) ?: return null
-        // The language is not part of the shown code, so a message like "```hi" would lose its text
-        val canBeUnclosed = allowUnclosed && !opening.infoIsLanguage
+        val canBeUnclosed = allowUnclosed && hasTextOnLaterLines(pos, constraints)
         if (!canBeUnclosed && !hasClosingFence(pos, constraints, opening.delimiter)) return null
         return opening
+    }
+
+    private fun hasTextOnLaterLines(pos: LookaheadText.Position, constraints: MarkdownConstraints): Boolean {
+        var current = pos.nextLinePosition()
+        while (current != null) {
+            val lineConstraints = constraints.applyToNextLine(current)
+            if (!lineConstraints.extendsPrev(constraints)) return false
+            if (lineConstraints.eatItselfFromString(current.currentLine).isNotBlank()) return true
+            current = current.nextLinePosition()
+        }
+        return false
     }
 
     /**
