@@ -42,7 +42,7 @@ object StrippedFormattingRenderer {
         formatter: MatrixBodyStyledFormatter = MatrixBodyToPlaintextFormatter(),
         stripNewlines: Boolean = true,
         spoilerReplacement: (AnnotatedString) -> String = ::defaultSpoilerReplacement,
-        inlineImageReplacement: (InlineImageInfo) -> String = ::defaultInlineImageReplacement,
+        inlineImageReplacement: (InlineImageInfo) -> String = InlineImageInfo::fallbackText,
     ): String = stripFormatting(
         parseResult,
         formatter,
@@ -62,7 +62,7 @@ object StrippedFormattingRenderer {
         formatter: MatrixBodyStyledFormatter = MatrixBodyToPlaintextFormatter(),
         stripNewlines: Boolean = true,
         spoilerReplacement: (AnnotatedString) -> String = ::defaultSpoilerReplacement,
-        inlineImageReplacement: (InlineImageInfo) -> String = ::defaultInlineImageReplacement,
+        inlineImageReplacement: (InlineImageInfo) -> String = InlineImageInfo::fallbackText,
     ): AnnotatedString = stripFormatting(
         parseResult,
         formatter,
@@ -129,9 +129,6 @@ object StrippedFormattingRenderer {
         return replaceAnnotationContent(matches) { _, _, _ -> AnnotatedString(replacement) }
     }
 
-    private fun defaultInlineImageReplacement(info: InlineImageInfo): String =
-        info.emoteFallbackText ?: info.alt ?: info.title ?: if (info.isEmote) "[emote]" else "[IMG]"
-
     private fun defaultSpoilerReplacement(spoiler: AnnotatedString): String =
         "█".repeat(spoiler.length)
 
@@ -139,7 +136,7 @@ object StrippedFormattingRenderer {
         parseResult: MatrixBodyParseResult,
         formatter: MatrixBodyStyledFormatter = MatrixBodyToPlaintextFormatter(),
         spoilerReplacement: (AnnotatedString) -> String = ::defaultSpoilerReplacement,
-        inlineImageReplacement: ((InlineImageInfo) -> String)? = ::defaultInlineImageReplacement,
+        inlineImageReplacement: ((InlineImageInfo) -> String)? = InlineImageInfo::fallbackText,
     ) = stripFormattingKeepingAnnotations(parseResult, formatter, spoilerReplacement, inlineImageReplacement, keepInlineImages = false)
 
     private fun stripFormattingKeepingAnnotations(

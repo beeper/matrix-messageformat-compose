@@ -33,4 +33,19 @@ class InlineImageInfoTest {
     fun noEmoteShortcodeForOtherImages() {
         assertNull(image(alt = "A cat", title = "cat", isEmote = false).emoteFallbackText)
     }
+
+    @Test
+    fun fallbackTextPrefersAltOverTitle() {
+        assertEquals("A cat", image(alt = "A cat", title = "Tooltip", isEmote = false).fallbackText)
+    }
+
+    @Test
+    fun fallbackTextUsesTitleWithoutAlt() {
+        assertEquals("Tooltip", image(alt = null, title = "Tooltip", isEmote = false).fallbackText)
+    }
+
+    @Test
+    fun fallbackTextPrefersEmoteShortcode() {
+        assertEquals(":cat:", image(alt = "A cat", title = "cat").fallbackText)
+    }
 }
