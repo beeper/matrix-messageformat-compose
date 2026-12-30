@@ -8,7 +8,6 @@ import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -63,7 +62,6 @@ fun MatrixStyledFormattedText(
         formatter.applyStyle(parseResult, interactionState)
     }
     val renderState = rememberMatrixFormatRenderState(styledText, drawStyle, interactionState)
-    val tableHeights = remember(parseResult) { mutableStateMapOf<String, Int>() }
     val effectiveStyle = style.merge(
         color = color,
         fontSize = fontSize,
@@ -90,7 +88,6 @@ fun MatrixStyledFormattedText(
                 drawStyle = drawStyle,
                 formatter = formatter,
                 inlineContent = inlineContent,
-                tableHeights = tableHeights,
                 onLinkLongPress = onLinkLongPress,
             ) + codeBlockLayout.toCodeBlockInlineContent(
                 maxWidth = maxWidth,
