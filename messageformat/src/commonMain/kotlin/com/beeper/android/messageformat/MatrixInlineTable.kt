@@ -12,6 +12,9 @@ import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.InlineTextContent
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.snapshots.SnapshotStateMap
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -51,9 +54,14 @@ fun Map<String, InlineTableInfo>.toTableInlineContent(
     drawStyle: MatrixBodyDrawStyle,
     formatter: MatrixBodyStyledFormatter,
     inlineContent: @Composable (MatrixBodyParseResult) -> Map<String, InlineTextContent>,
-    tableHeights: SnapshotStateMap<String, Int>,
+    tableHeights: SnapshotStateMap<String, Int> = remember { mutableStateMapOf() },
     onLinkLongPress: ((LinkAnnotation) -> Unit)?,
 ): Map<String, InlineTextContent> {
+    SideEffect {
+        if (tableHeights.keys.any { it !in this }) {
+            tableHeights.keys.retainAll(keys)
+        }
+    }
     val density = LocalDensity.current
     return mapValues { (id, info) ->
         val indention = formatter.tableIndention(info.indentionDepth)
