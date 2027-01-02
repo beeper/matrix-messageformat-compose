@@ -126,8 +126,9 @@ fun MatrixMarkdownTextField(
             }
         }
     }
-    val outputTransformation = remember(state, renderer) {
-        ComposerOutputTransformation { text -> renderer.render(state.contentFor(text)) }
+    val currentRenderer by rememberUpdatedState(renderer)
+    val outputTransformation = remember(state) {
+        ComposerOutputTransformation { text -> currentRenderer.render(state.contentFor(text)) }
     }
     val render = renderer.render(state.content)
 
